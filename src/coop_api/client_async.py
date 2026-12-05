@@ -19,6 +19,7 @@ from .config import (
     DEFAULT_SUB_KEY,
     RECEIPT_SUB_KEY,
     STORE_SUB_KEY,
+    API_V1,
     API_V2,
     API_V3,
     API_V4,
@@ -472,7 +473,7 @@ class CoopAsyncClient:
         if categories:
             payload["filters"] = [{"attributeName": "categories", "values": categories}]
 
-        data = await self._api_request("POST", RECIPE_SEARCH_URL, json=payload)
+        data = await self._api_request("POST", f"{RECIPE_SEARCH_URL}?api-version={API_V1}", json=payload)
         return RecipeSearchResult.from_dict(data)
 
     async def get_recipe_by_id(self, recipe_id: int | str) -> RecipeDetail:
