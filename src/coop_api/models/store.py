@@ -1,0 +1,80 @@
+"""Store models."""
+
+from dataclasses import dataclass, field
+from typing import Any
+
+
+@dataclass
+class Store:
+    """Basic store information."""
+
+    id: str = ""
+    ledger_account_number: str = ""
+    name: str = ""
+    address: str = ""
+    city: str = ""
+    postal_code: str = ""
+    latitude: float = 0.0
+    longitude: float = 0.0
+    distance_km: float | None = None
+    raw: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "Store":
+        return cls(
+            id=str(data.get("id") or data.get("storeId") or ""),
+            ledger_account_number=str(data.get("ledgerAccountNumber") or data.get("reskontranummer") or ""),
+            name=str(data.get("name") or ""),
+            address=str(data.get("address") or data.get("street") or ""),
+            city=str(data.get("city") or data.get("postalCity") or ""),
+            postal_code=str(data.get("postalCode") or data.get("zipCode") or ""),
+            latitude=float(data.get("latitude") or data.get("lat") or 0.0),
+            longitude=float(data.get("longitude") or data.get("lon") or 0.0),
+            distance_km=float(data["distanceKm"]) if data.get("distanceKm") is not None else None,
+            raw=data,
+        )
+
+
+@dataclass
+class FavoriteStore(Store):
+    """A member's favorite store with additional metadata."""
+
+    is_primary: bool = False
+
+
+@dataclass
+class StoreInfo(Store):
+    """Comprehensive store information including services and opening hours."""
+
+    phone: str = ""
+    email: str = ""
+    services: list[str] = field(default_factory=list)
+    amenities: list[str] = field(default_factory=list)
+    opening_hours: dict[str, Any] = field(default_factory=dict)
+    holiday_hours: list[dict[str, Any]] = field(default_factory=list)
+    concept: str = ""
+    store_type: str = ""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "StoreInfo":
+        base = Store.from_dict(data)
+        return cls(
+            id=base.id,
+            ledger_account_number=base.ledger_account_number,
+            name=base.name,
+            address=base.address,
+            city=base.city,
+            postal_code=base.postal_code,
+            latitude=base.latitude,
+            longitude=base.longitude,
+            distance_km=base.distance_km,
+            phone=str(data.get("phone") or data.get("telephone") or ""),
+            email=str(data.get("email") or ""),
+            services=data.get("services") or data.get("amenities") or [],
+            amenities=data.get("amenities") or [],
+            opening_hours=data.get("openingHours") or data.get("openingHoursRegular") or {},
+            holiday_hours=data.get("holidayOpeningHours") or data.get("specialOpeningHours") or [],
+            concept=str(data.get("concept") or data.get("storeConcept") or ""),
+            store_type=str(data.get("type") or data.get("storeType") or ""),
+            raw=data,
+        )
