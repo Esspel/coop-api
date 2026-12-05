@@ -35,6 +35,7 @@ API_V4: Final[str] = "v4"
 
 # HTTP Defaults
 DEFAULT_TIMEOUT: Final[float] = 15.0
+HTTP_TIMEOUT: Final[float] = DEFAULT_TIMEOUT
 MAX_RETRIES: Final[int] = 2
 RETRY_BACKOFF_SECONDS: Final[float] = 1.0
 

@@ -1,6 +1,6 @@
 """Offers and deals models."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, asdict
 from typing import Any
 
 
@@ -123,6 +123,10 @@ class Deal:
                     }
                 )
         return articles
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dict for backwards compatibility."""
+        return asdict(self)
 
 
 @dataclass
