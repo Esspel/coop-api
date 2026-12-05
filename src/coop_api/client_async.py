@@ -135,21 +135,16 @@ class CoopAsyncClient:
         sub_key = self._get_sub_key_for_url(url)
         headers = kwargs.get("headers", {})
 
-        # Use Coop app User-Agent for proxy API calls
-        user_agent = (
-            "coopapp-ios-7.34"
-            if "proxy.api.coop.se" in url
-            else "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-        )
-
+        # Use Coop app User-Agent for proxy API calls only
         headers.update(
             {
                 "Authorization": f"Bearer {self._access_token}",
                 "Ocp-Apim-Subscription-Key": sub_key,
                 "Accept": "application/json",
-                "User-Agent": user_agent,
             }
         )
+        if "proxy.api.coop.se" in url:
+            headers["User-Agent"] = "coopapp-ios-7.34"
         kwargs["headers"] = headers
 
         try:
