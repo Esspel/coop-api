@@ -6,19 +6,18 @@ from typing import Any
 import httpx
 
 from .config import (
-    RECIPE_SEARCH_URL,
-    RECIPE_DETAIL_BASE,
-    DEFAULT_SUB_KEY,
     API_V1,
-    MAX_RETRIES,
-    RETRY_BACKOFF_SECONDS,
     HTTP_TIMEOUT,
     MAX_QUERY_LENGTH,
+    MAX_RETRIES,
+    RECIPE_DETAIL_BASE,
+    RECIPE_SEARCH_URL,
+    RETRY_BACKOFF_SECONDS,
 )
 from .exceptions import CoopAPIError, CoopConnectionError
 from .models import (
-    RecipeSearchResult,
     RecipeDetail,
+    RecipeSearchResult,
 )
 
 _LOGGER = None  # Will be set by consumer

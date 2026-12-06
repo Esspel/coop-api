@@ -9,33 +9,33 @@ import aiohttp
 
 from .config import (
     API_BASE,
-    TOKEN_URL,
-    SHOPPING_LIST_BASE,
-    PERSONAL_OFFERS_BASE,
-    STORE_BASE,
-    OFFERS_BASE,
-    RECIPE_SEARCH_URL,
-    RECIPE_DETAIL_BASE,
-    DEFAULT_SUB_KEY,
-    RECEIPT_SUB_KEY,
-    STORE_SUB_KEY,
     API_V1,
     API_V2,
     API_V3,
     API_V4,
+    DEFAULT_SUB_KEY,
+    OFFERS_BASE,
+    PERSONAL_OFFERS_BASE,
+    RECEIPT_SUB_KEY,
+    RECIPE_DETAIL_BASE,
+    RECIPE_SEARCH_URL,
+    SHOPPING_LIST_BASE,
+    STORE_BASE,
+    STORE_SUB_KEY,
+    TOKEN_URL,
 )
 from .exceptions import CoopAPIError, CoopAuthError, CoopConnectionError
 from .models import (
     LoyaltyBalance,
     LoyaltySummary,
     LoyaltyTimeline,
-    ShoppingList,
     PersonalOffer,
+    PurchaseHistory,
+    RecipeDetail,
+    RecipeSearchResult,
+    ShoppingList,
     Store,
     StoreInfo,
-    RecipeSearchResult,
-    RecipeDetail,
-    PurchaseHistory,
 )
 
 _LOGGER = logging.getLogger(__name__)

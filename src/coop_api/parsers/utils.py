@@ -4,8 +4,7 @@ import re
 from typing import Any
 
 from ..config import VALID_UNITS
-from ..models import Deal, SortingGroup
-
+from ..models import Deal
 
 # Smart svensk ordlista för autokategorisering till Coops avdelningar
 PLACEMENT_KEYWORDS = {

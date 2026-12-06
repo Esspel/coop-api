@@ -3,7 +3,6 @@
 from dataclasses import dataclass
 from typing import Final
 
-
 # --- Base URLs ---
 API_BASE: Final[str] = "https://external.api.coop.se/loyalty"
 TOKEN_URL: Final[str] = "https://www.coop.se/api/spa/token"

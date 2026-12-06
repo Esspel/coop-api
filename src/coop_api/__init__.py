@@ -5,48 +5,48 @@ This library provides both async (for Home Assistant) and sync (for MCP)
 clients for interacting with Coop's APIs.
 """
 
+from .client_async import CoopAsyncClient
+from .client_sync import CoopSyncClient
 from .config import CoopAPIConfig
 from .exceptions import (
     CoopAPIError,
     CoopAuthError,
     CoopConnectionError,
+    CoopNotFoundError,
     CoopRateLimitError,
     CoopValidationError,
-    CoopNotFoundError,
 )
 from .models import (
+    BonusLevel,
+    CookingInstruction,
+    Deal,
+    FavoriteStore,
     LoyaltyBalance,
     LoyaltySummary,
     LoyaltyTimeline,
-    BonusLevel,
+    PersonalOffer,
     PointGrouping,
+    PurchaseHistory,
+    PurchaseHistoryEntry,
+    RecipeDetail,
+    RecipeIngredient,
+    RecipeItem,
+    RecipePart,
+    RecipeSearchResult,
     ShoppingList,
-    ShoppingListItem,
     ShoppingListAction,
     ShoppingListActionType,
-    PersonalOffer,
-    StoreOffer,
+    ShoppingListItem,
     SortingGroup,
-    Deal,
     Store,
-    FavoriteStore,
     StoreInfo,
-    RecipeSearchResult,
-    RecipeItem,
-    RecipeDetail,
-    RecipePart,
-    RecipeIngredient,
-    CookingInstruction,
-    PurchaseHistoryEntry,
-    PurchaseHistory,
+    StoreOffer,
 )
-from .client_async import CoopAsyncClient
-from .client_sync import CoopSyncClient
 from .parsers import (
-    parse_store_deals,
     detect_placement,
     normalize_url,
     parse_quantity_and_unit,
+    parse_store_deals,
 )
 
 __version__ = "0.1.2"

@@ -1,38 +1,38 @@
 """Data models for Coop API responses."""
 
 from .loyalty import (
+    BonusLevel,
     LoyaltyBalance,
     LoyaltySummary,
     LoyaltyTimeline,
-    BonusLevel,
     PointGrouping,
+)
+from .offers import (
+    Deal,
+    PersonalOffer,
+    SortingGroup,
+    StoreOffer,
+)
+from .purchase_history import PurchaseHistory, PurchaseHistoryEntry
+from .recipe import (
+    CookingInstruction,
+    RecipeDetail,
+    RecipeIngredient,
+    RecipeItem,
+    RecipePart,
+    RecipeSearchResult,
 )
 from .shopping_list import (
     ShoppingList,
-    ShoppingListItem,
     ShoppingListAction,
     ShoppingListActionType,
-)
-from .offers import (
-    PersonalOffer,
-    StoreOffer,
-    SortingGroup,
-    Deal,
+    ShoppingListItem,
 )
 from .store import (
-    Store,
     FavoriteStore,
+    Store,
     StoreInfo,
 )
-from .recipe import (
-    RecipeSearchResult,
-    RecipeItem,
-    RecipeDetail,
-    RecipePart,
-    RecipeIngredient,
-    CookingInstruction,
-)
-from .purchase_history import PurchaseHistoryEntry, PurchaseHistory
 
 __all__ = [
     # Loyalty
