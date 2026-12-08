@@ -1,5 +1,7 @@
 """Async HTTP client for Coop API (for Home Assistant)."""
 
+from __future__ import annotations
+
 import logging
 import urllib.parse
 from datetime import UTC, datetime, timedelta
@@ -60,6 +62,19 @@ class CoopAsyncClient:
         )
         self._access_token: str | None = None
         self._token_expires: datetime = datetime.now(tz=UTC)
+        self._closed = False
+
+    async def close(self) -> None:
+        """Close the underlying session if we own it."""
+        if not self._closed:
+            await self.session.close()
+            self._closed = True
+
+    async def __aenter__(self) -> CoopAsyncClient:
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+        await self.close()
 
     def _get_sub_key_for_url(self, url: str) -> str:
         """Return the correct subscription key based on target API domain and path."""
