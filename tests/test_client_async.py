@@ -1,21 +1,15 @@
 """Tests for CoopAsyncClient async client."""
 
 import asyncio
-from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock, MagicMock, patch
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
 
-from coop_api import CoopAsyncClient, CoopAuthError, CoopAPIError, CoopConnectionError, CoopNotFoundError
+from coop_api import CoopAPIError, CoopAsyncClient, CoopAuthError, CoopConnectionError, CoopNotFoundError
 from coop_api.config import (
     DEFAULT_SUB_KEY,
-    RECIPE_SEARCH_URL,
-    RECIPE_DETAIL_BASE,
-    STORE_BASE,
-    TOKEN_URL,
-    API_V1,
-    API_V3,
 )
 
 

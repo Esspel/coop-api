@@ -1,9 +1,9 @@
 """Shared test fixtures for coop-api tests."""
 
-import pytest
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import MagicMock
 
 import aiohttp
+import pytest
 
 
 @pytest.fixture

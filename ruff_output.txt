@@ -1,0 +1,11 @@
+F821 Undefined name `CoopAsyncClient`
+  --> src\coop_api\client_async.py:71:35
+   |
+69 |             self._closed = True
+70 |
+71 |     async def __aenter__(self) -> CoopAsyncClient:
+   |                                   ^^^^^^^^^^^^^^^
+72 |         return self
+   |
+
+Found 1 error.

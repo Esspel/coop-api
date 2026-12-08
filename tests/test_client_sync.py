@@ -1,12 +1,12 @@
 """Tests for CoopSyncClient sync client."""
 
-import pytest
 from unittest.mock import MagicMock, patch
 
 import httpx
+import pytest
 
-from coop_api import CoopSyncClient, CoopAuthError, CoopNotFoundError, CoopAPIError, CoopConnectionError
-from coop_api.config import DEFAULT_SUB_KEY, RECIPE_SEARCH_URL, RECIPE_DETAIL_BASE, API_V1
+from coop_api import CoopAPIError, CoopAuthError, CoopConnectionError, CoopNotFoundError, CoopSyncClient
+from coop_api.config import API_V1, DEFAULT_SUB_KEY, RECIPE_DETAIL_BASE
 
 
 class TestCoopSyncClient:

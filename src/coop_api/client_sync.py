@@ -126,7 +126,7 @@ class CoopSyncClient:
                     raise CoopNotFoundError("Recipe search not found")
                 if response.status_code >= 400:
                     raise CoopAPIError(f"API error {response.status_code}: {response.text}")
-                return response.json()
+                return response.json()  # type: ignore[no-any-return]
             except httpx.HTTPStatusError as exc:
                 raise CoopAPIError(f"Coop API HTTP error {exc.response.status_code}") from exc
             except httpx.HTTPError as exc:
@@ -209,5 +209,10 @@ class CoopSyncClient:
     def __enter__(self) -> "CoopSyncClient":
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object | None,
+    ) -> None:
         self.close()

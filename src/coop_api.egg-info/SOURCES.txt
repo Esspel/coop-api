@@ -19,3 +19,5 @@ src/coop_api/models/shopping_list.py
 src/coop_api/models/store.py
 src/coop_api/parsers/__init__.py
 src/coop_api/parsers/utils.py
+tests/test_client_async.py
+tests/test_client_sync.py

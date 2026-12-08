@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import urllib.parse
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import aiohttp
@@ -68,7 +68,7 @@ class CoopAsyncClient:
             else DEFAULT_SUB_KEY
         )
         self._access_token: str | None = None
-        self._token_expires: datetime = datetime.now(tz=UTC)
+        self._token_expires: datetime = datetime.now(tz=timezone.utc)
         self._closed = False
         self._token_lock = asyncio.Lock()
         self._token_refresh_in_progress = False
@@ -82,7 +82,12 @@ class CoopAsyncClient:
     async def __aenter__(self) -> CoopAsyncClient:
         return self
 
-    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: object | None,
+    ) -> None:
         await self.close()
 
     def _get_sub_key_for_url(self, url: str) -> str:
@@ -109,7 +114,7 @@ class CoopAsyncClient:
         async with self._token_lock:
             # Double-check after acquiring lock
             if self._access_token and datetime.now(
-                tz=UTC
+                tz=timezone.utc
             ) < self._token_expires - timedelta(minutes=5):
                 return
 
@@ -146,16 +151,16 @@ class CoopAsyncClient:
                     expires_str = result.get("expires") or result.get("expires_in")
                     if expires_str:
                         if isinstance(expires_str, (int, float)):
-                            self._token_expires = datetime.now(tz=UTC) + timedelta(
+                            self._token_expires = datetime.now(tz=timezone.utc) + timedelta(
                                 seconds=expires_str
                             )
                         else:
                             try:
                                 self._token_expires = datetime.fromisoformat(str(expires_str))
                             except (ValueError, TypeError):
-                                self._token_expires = datetime.now(tz=UTC) + timedelta(hours=1)
+                                self._token_expires = datetime.now(tz=timezone.utc) + timedelta(hours=1)
                     else:
-                        self._token_expires = datetime.now(tz=UTC) + timedelta(
+                        self._token_expires = datetime.now(tz=timezone.utc) + timedelta(
                             hours=1
                         )
 
@@ -168,7 +173,9 @@ class CoopAsyncClient:
                     raise
                 raise CoopAPIError(f"Failed to get token: {e}") from e
 
-    async def _api_request_public(self, method: str, url: str, **kwargs) -> Any:
+    async def _api_request_public(
+        self, method: str, url: str, **kwargs: Any
+    ) -> Any:
         """Make a public request to the Coop API (no auth token required).
 
         Uses only subscription key header. For recipe endpoints and other public APIs.
@@ -203,7 +210,9 @@ class CoopAsyncClient:
         except aiohttp.ClientError as e:
             raise CoopConnectionError(f"Connection error: {e}") from e
 
-    async def _api_request(self, method: str, url: str, **kwargs) -> Any:
+    async def _api_request(
+        self, method: str, url: str, **kwargs: Any
+    ) -> Any:
         """Make an authorized request to the Coop API.
 
         Requires valid session cookie for token authentication.
@@ -310,9 +319,10 @@ class CoopAsyncClient:
 
     async def delete_shopping_list(self, shopping_list_id: str | int) -> dict[str, Any]:
         """Delete an entire shopping list."""
-        return await self._api_request(
+        result = await self._api_request(
             "DELETE", f"{SHOPPING_LIST_BASE}/{shopping_list_id}?api-version={API_V2}"
         )
+        return result if isinstance(result, dict) else {}
 
     async def execute_shopping_list_actions(self, actions: list[dict[str, Any]]) -> Any:
         """Execute action batch on shopping lists."""
@@ -433,7 +443,7 @@ class CoopAsyncClient:
             f"{PERSONAL_OFFERS_BASE}/offers/activate/{identifier}"
             f"?api-version={API_V2}&channels=Coopse"
         )
-        return await self._api_request("GET", url)
+        return await self._api_request("GET", url)  # type: ignore[no-any-return]
 
     def _build_offer_product(self, offer: PersonalOffer) -> dict[str, Any]:
         """Build a shopping list product row for an offer."""
@@ -531,7 +541,7 @@ class CoopAsyncClient:
     ) -> list[dict[str, Any]]:
         """Fetch campaigns, sorting groups and product deals for a store."""
         url = f"{OFFERS_BASE}/sorting-groups/{store_ledger_account_number}?grouped=true&api-version={API_V3}&clustered=true"
-        return await self._api_request("GET", url)
+        return await self._api_request("GET", url)  # type: ignore[no-any-return]
 
     # --- Recipe Search API (public endpoints, no auth required) ---
 
@@ -593,7 +603,7 @@ class CoopAsyncClient:
         self, year: int | None = None, month: int | None = None
     ) -> PurchaseHistory:
         """Fetch monthly purchase and points history."""
-        now = datetime.now(UTC)
+        now = datetime.now(timezone.utc)
         target_year = year or now.year
         target_month = month or now.month
 
