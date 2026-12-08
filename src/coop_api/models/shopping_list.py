@@ -1,6 +1,6 @@
 """Shopping list models."""
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from enum import IntEnum
 from typing import Any
 
@@ -38,6 +38,12 @@ class ShoppingListItem:
             external_ingredient_id=data.get("ExternalIngredientID") or data.get("externalIngredientID"),
             raw=data,
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
 
     def to_action_product(self, shopping_list_id: str | int) -> dict[str, Any]:
         """Convert to product format for API actions."""
@@ -89,6 +95,12 @@ class ShoppingList:
     def unchecked_items(self) -> int:
         return sum(1 for item in self.items if not item.checked)
 
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
+
 
 @dataclass
 class ShoppingListAction:
@@ -110,3 +122,5 @@ class ShoppingListAction:
         if self.product_ids:
             action["productIDs"] = [str(pid) for pid in self.product_ids]
         return action
+
+    model_dump = to_dict

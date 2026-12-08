@@ -1,6 +1,6 @@
 """Recipe models."""
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
@@ -22,6 +22,12 @@ class RecipeIngredient:
             raw=data,
         )
 
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
+
 
 @dataclass
 class CookingInstruction:
@@ -38,6 +44,12 @@ class CookingInstruction:
             text=str(data.get("text") or data.get("description") or ""),
             raw=str(data),
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
 
 
 @dataclass
@@ -74,6 +86,12 @@ class RecipePart:
             raw=data,
         )
 
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
+
 
 @dataclass
 class RecipeItem:
@@ -106,6 +124,12 @@ class RecipeItem:
             categories=data.get("categories") or [],
             raw=data,
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
 
 
 @dataclass
@@ -140,6 +164,12 @@ class RecipeSearchResult:
             categories=categories,
             raw=data,
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
 
 
 @dataclass
@@ -213,3 +243,9 @@ class RecipeDetail:
             parts=parts,
             raw=data,
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict

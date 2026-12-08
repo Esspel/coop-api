@@ -1,6 +1,6 @@
 """Purchase history models."""
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -47,6 +47,12 @@ class PurchaseHistoryEntry:
             raw=data,
         )
 
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
+
 
 @dataclass
 class PurchaseHistory:
@@ -76,3 +82,9 @@ class PurchaseHistory:
     @property
     def total_bonus(self) -> float:
         return sum(e.bonus_earned for e in self.entries)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict

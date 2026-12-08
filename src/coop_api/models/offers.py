@@ -37,6 +37,12 @@ class PersonalOffer:
         """Check if the offer is in an active state."""
         return self.status in (1, "1", 3, "3", "Active", "active", None)
 
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
+
 
 @dataclass
 class Deal:
@@ -128,6 +134,8 @@ class Deal:
         """Convert to dict for backwards compatibility."""
         return asdict(self)
 
+    model_dump = to_dict
+
 
 @dataclass
 class SortingGroup:
@@ -150,6 +158,12 @@ class SortingGroup:
             deals=deals,
             raw=data,
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
 
 
 @dataclass
@@ -178,3 +192,9 @@ class StoreOffer:
         for group in self.sorting_groups:
             deals.extend(group.deals)
         return deals
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict

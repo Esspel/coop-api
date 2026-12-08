@@ -1,6 +1,6 @@
 """Store models."""
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
@@ -33,6 +33,12 @@ class Store:
             distance_km=float(data["distanceKm"]) if data.get("distanceKm") is not None else None,
             raw=data,
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
 
 
 @dataclass
@@ -78,3 +84,9 @@ class StoreInfo(Store):
             store_type=str(data.get("type") or data.get("storeType") or ""),
             raw=data,
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict

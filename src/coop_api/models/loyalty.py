@@ -1,6 +1,6 @@
 """Loyalty and bonus models."""
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
@@ -23,6 +23,13 @@ class PointGrouping:
             monetary=float(data.get("monetary", 0.0)),
             type=data.get("type", ""),
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    # Alias for compatibility with Pydantic-style model_dump
+    model_dump = to_dict
 
 
 @dataclass
@@ -48,6 +55,12 @@ class BonusLevel:
             percentage=float(data.get("percentage", 0.0)),
             monetary_earnings=float(data.get("monetaryEarnings", 0.0)),
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
 
 
 @dataclass
@@ -81,6 +94,12 @@ class LoyaltyBalance:
             raw=data,
         )
 
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
+
 
 @dataclass
 class LoyaltySummary:
@@ -101,6 +120,12 @@ class LoyaltySummary:
             point_groupings=groupings,
             raw=data,
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
 
 
 @dataclass
@@ -124,3 +149,9 @@ class LoyaltyTimeline:
             levels=levels,
             raw=data,
         )
+
+    def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for serialization."""
+        return asdict(self)
+
+    model_dump = to_dict
