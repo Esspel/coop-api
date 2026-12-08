@@ -7,6 +7,7 @@ import httpx
 
 from .config import (
     API_V1,
+    DEFAULT_SUB_KEY,
     HTTP_TIMEOUT,
     MAX_QUERY_LENGTH,
     MAX_RETRIES,
@@ -14,7 +15,7 @@ from .config import (
     RECIPE_SEARCH_URL,
     RETRY_BACKOFF_SECONDS,
 )
-from .exceptions import CoopAPIError, CoopConnectionError
+from .exceptions import CoopAPIError, CoopAuthError, CoopConnectionError, CoopNotFoundError
 from .models import (
     RecipeDetail,
     RecipeSearchResult,
@@ -24,7 +25,10 @@ _LOGGER = None  # Will be set by consumer
 
 
 class CoopSyncClient:
-    """Sync API client for Coop recipe search and detail endpoints."""
+    """Sync API client for Coop recipe search and detail endpoints.
+
+    Public endpoints - no session cookie required.
+    """
 
     def __init__(self, api_key: str) -> None:
         """Initialize the API client with subscription key."""
@@ -37,6 +41,14 @@ class CoopSyncClient:
     def api_url(self) -> str:
         return f"{RECIPE_SEARCH_URL}?api-version={API_V1}&direct=false"
 
+    def _get_headers(self) -> dict[str, str]:
+        """Get headers for recipe API requests (public, subscription key only)."""
+        return {
+            "Ocp-Apim-Subscription-Key": DEFAULT_SUB_KEY,
+            "Accept": "application/json",
+            "User-Agent": "coopapp-ios-7.34",
+        }
+
     def search(
         self,
         query: str | None = None,
@@ -45,6 +57,8 @@ class CoopSyncClient:
         limit: int | None = None,
     ) -> RecipeSearchResult:
         """Search recipes, optionally with free text and/or filters.
+
+        Public endpoint - does not require session cookie.
 
         Args:
             query: Free text search term (max 200 chars).
@@ -102,12 +116,16 @@ class CoopSyncClient:
                     headers={
                         "Content-Type": "application/json",
                         "Accept": "application/json",
-                        "Ocp-Apim-Subscription-Key": self._api_key,
+                        "Ocp-Apim-Subscription-Key": DEFAULT_SUB_KEY,
+                        "User-Agent": "coopapp-ios-7.34",
                     },
                 )
                 if response.status_code == 401:
-                    raise CoopAPIError("Coop API returned 401 Unauthorized")
-                response.raise_for_status()
+                    raise CoopAuthError("Authentication required for this endpoint")
+                if response.status_code == 404:
+                    raise CoopNotFoundError("Recipe search not found")
+                if response.status_code >= 400:
+                    raise CoopAPIError(f"API error {response.status_code}: {response.text}")
                 return response.json()
             except httpx.HTTPStatusError as exc:
                 raise CoopAPIError(f"Coop API HTTP error {exc.response.status_code}") from exc
@@ -123,6 +141,8 @@ class CoopSyncClient:
         Uses Coop's dedicated recipe detail endpoint which returns all
         parts, ingredients, and cooking instructions.
 
+        Public endpoint - does not require session cookie.
+
         Args:
             recipe_id: The numeric externalId of the recipe (not the search result id).
 
@@ -130,18 +150,26 @@ class CoopSyncClient:
             Full recipe detail with recipePart, ingredients, cookingInstructions, etc.
         """
         url = f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}?api-version={API_V1}"
-        response = self._client.get(
-            url,
-            headers={
-                "Accept": "application/json",
-                "Ocp-Apim-Subscription-Key": self._api_key,
-            },
-        )
-        response.raise_for_status()
+        try:
+            response = self._client.get(
+                url,
+                headers=self._get_headers(),
+            )
+        except httpx.HTTPError as e:
+            raise CoopConnectionError(f"Coop API request failed: {e}") from e
+
+        if response.status_code == 401:
+            raise CoopAuthError("Authentication required for this endpoint")
+        if response.status_code == 404:
+            raise CoopNotFoundError(f"Recipe {recipe_id} not found")
+        if response.status_code >= 400:
+            raise CoopAPIError(f"API error {response.status_code}: {response.text}")
         return RecipeDetail.from_dict(response.json())
 
     def get_recipes_by_external_ids(self, external_ids: list[int | str]) -> list[RecipeDetail]:
         """Get multiple recipes by their external IDs in one request.
+
+        Public endpoint - does not require session cookie.
 
         Args:
             external_ids: List of numeric externalIds of recipes.
@@ -153,14 +181,19 @@ class CoopSyncClient:
             return []
         ids_param = ",".join(str(i) for i in external_ids)
         url = f"{RECIPE_DETAIL_BASE}/recipes?recipeIds={ids_param}&api-version={API_V1}"
-        response = self._client.get(
-            url,
-            headers={
-                "Accept": "application/json",
-                "Ocp-Apim-Subscription-Key": self._api_key,
-            },
-        )
-        response.raise_for_status()
+        try:
+            response = self._client.get(
+                url,
+                headers=self._get_headers(),
+            )
+        except httpx.HTTPError as e:
+            raise CoopConnectionError(f"Coop API request failed: {e}") from e
+
+        if response.status_code == 401:
+            raise CoopAuthError("Authentication required for this endpoint")
+        if response.status_code >= 400:
+            raise CoopAPIError(f"API error {response.status_code}: {response.text}")
+
         data = response.json()
         recipes = []
         if isinstance(data, list):

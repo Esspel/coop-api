@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import urllib.parse
 from datetime import UTC, datetime, timedelta
@@ -26,7 +27,7 @@ from .config import (
     STORE_SUB_KEY,
     TOKEN_URL,
 )
-from .exceptions import CoopAPIError, CoopAuthError, CoopConnectionError
+from .exceptions import CoopAPIError, CoopAuthError, CoopConnectionError, CoopNotFoundError
 from .models import (
     LoyaltyBalance,
     LoyaltySummary,
@@ -49,10 +50,16 @@ class CoopAsyncClient:
     def __init__(
         self,
         session: aiohttp.ClientSession,
-        session_cookie: str,
+        session_cookie: str = "",
         subscription_key: str | None = None,
     ) -> None:
-        """Initialize the API client."""
+        """Initialize the API client.
+
+        Args:
+            session: aiohttp client session
+            session_cookie: Session cookie for authenticated endpoints (optional for public APIs)
+            subscription_key: Subscription key for API access (defaults to DEFAULT_SUB_KEY)
+        """
         self.session = session
         self._session_cookie = session_cookie
         self._sub_key = (
@@ -63,6 +70,8 @@ class CoopAsyncClient:
         self._access_token: str | None = None
         self._token_expires: datetime = datetime.now(tz=UTC)
         self._closed = False
+        self._token_lock = asyncio.Lock()
+        self._token_refresh_in_progress = False
 
     async def close(self) -> None:
         """Close the underlying session if we own it."""
@@ -82,69 +91,123 @@ class CoopAsyncClient:
             return RECEIPT_SUB_KEY
         if "/external/store" in url:
             return STORE_SUB_KEY
+        if "/personalization/search/recipes" in url or "/external/recipe" in url:
+            return DEFAULT_SUB_KEY
+        if "/digital/personaloffers" in url:
+            return DEFAULT_SUB_KEY
+        if "/dke/offers" in url:
+            return DEFAULT_SUB_KEY
+        if "/loyalty" in url:
+            return DEFAULT_SUB_KEY
         return self._sub_key
 
     async def _async_refresh_token(self) -> None:
-        """Get a new access token using the session cookie."""
-        if self._access_token and datetime.now(
-            tz=UTC
-        ) < self._token_expires - timedelta(minutes=5):
-            return
+        """Get a new access token using the session cookie.
+
+        Uses a lock to prevent concurrent token refreshes (thundering herd).
+        """
+        async with self._token_lock:
+            # Double-check after acquiring lock
+            if self._access_token and datetime.now(
+                tz=UTC
+            ) < self._token_expires - timedelta(minutes=5):
+                return
+
+            if not self._session_cookie:
+                raise CoopAuthError("Session cookie required for token refresh")
+
+            try:
+                headers = {
+                    "Cookie": f".AspNetCore.Cookies={self._session_cookie}",
+                    "Accept": "application/json",
+                    "User-Agent": (
+                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                        "AppleWebKit/537.36 (KHTML, like Gecko) "
+                        "Chrome/120.0.0.0 Safari/537.36"
+                    ),
+                }
+                async with self.session.get(
+                    TOKEN_URL,
+                    headers=headers,
+                    timeout=aiohttp.ClientTimeout(total=15),
+                ) as resp:
+                    if resp.status == 401:
+                        raise CoopAuthError("Invalid session cookie")
+
+                    if resp.status != 200:
+                        text = await resp.text()
+                        raise CoopAPIError(f"Token fetch failed: {resp.status} — {text}")
+
+                    result = await resp.json()
+                    self._access_token = result.get("token") or result.get("access_token")
+                    if not self._access_token:
+                        raise CoopAPIError(f"No token found in response: {result}")
+
+                    expires_str = result.get("expires") or result.get("expires_in")
+                    if expires_str:
+                        if isinstance(expires_str, (int, float)):
+                            self._token_expires = datetime.now(tz=UTC) + timedelta(
+                                seconds=expires_str
+                            )
+                        else:
+                            try:
+                                self._token_expires = datetime.fromisoformat(str(expires_str))
+                            except (ValueError, TypeError):
+                                self._token_expires = datetime.now(tz=UTC) + timedelta(hours=1)
+                    else:
+                        self._token_expires = datetime.now(tz=UTC) + timedelta(
+                            hours=1
+                        )
+
+                    _LOGGER.debug("Token refreshed, expires at %s", self._token_expires)
+
+            except aiohttp.ClientError as e:
+                raise CoopConnectionError(f"Connection error: {e}") from e
+            except Exception as e:
+                if isinstance(e, (CoopAuthError, CoopAPIError)):
+                    raise
+                raise CoopAPIError(f"Failed to get token: {e}") from e
+
+    async def _api_request_public(self, method: str, url: str, **kwargs) -> Any:
+        """Make a public request to the Coop API (no auth token required).
+
+        Uses only subscription key header. For recipe endpoints and other public APIs.
+        """
+        sub_key = self._get_sub_key_for_url(url)
+        headers = kwargs.get("headers", {})
+
+        headers.update(
+            {
+                "Ocp-Apim-Subscription-Key": sub_key,
+                "Accept": "application/json",
+            }
+        )
+        if "proxy.api.coop.se" in url:
+            headers["User-Agent"] = "coopapp-ios-7.34"
+        kwargs["headers"] = headers
 
         try:
-            headers = {
-                "Cookie": f".AspNetCore.Cookies={self._session_cookie}",
-                "Accept": "application/json",
-                "User-Agent": (
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                    "AppleWebKit/537.36 (KHTML, like Gecko) "
-                    "Chrome/120.0.0.0 Safari/537.36"
-                ),
-            }
-            async with self.session.get(
-                TOKEN_URL,
-                headers=headers,
-                timeout=aiohttp.ClientTimeout(total=15),
+            async with self.session.request(
+                method, url, timeout=aiohttp.ClientTimeout(total=15), **kwargs
             ) as resp:
                 if resp.status == 401:
-                    raise CoopAuthError("Invalid session cookie")
-
-                if resp.status != 200:
+                    raise CoopAuthError("Authentication required for this endpoint")
+                if resp.status == 404:
+                    raise CoopNotFoundError(f"Resource not found: {url}")
+                if resp.status >= 400:
                     text = await resp.text()
-                    raise CoopAPIError(f"Token fetch failed: {resp.status} — {text}")
+                    raise CoopAPIError(f"API error {resp.status}: {text}")
 
-                result = await resp.json()
-                self._access_token = result.get("token") or result.get("access_token")
-                if not self._access_token:
-                    raise CoopAPIError(f"No token found in response: {result}")
-
-                expires_str = result.get("expires") or result.get("expires_in")
-                if expires_str:
-                    if isinstance(expires_str, (int, float)):
-                        self._token_expires = datetime.now(tz=UTC) + timedelta(
-                            seconds=expires_str
-                        )
-                    else:
-                        try:
-                            self._token_expires = datetime.fromisoformat(str(expires_str))
-                        except (ValueError, TypeError):
-                            self._token_expires = datetime.now(tz=UTC) + timedelta(hours=1)
-                else:
-                    self._token_expires = datetime.now(tz=UTC) + timedelta(
-                        hours=1
-                    )
-
-                _LOGGER.debug("Token refreshed, expires at %s", self._token_expires)
+                return await resp.json()
 
         except aiohttp.ClientError as e:
             raise CoopConnectionError(f"Connection error: {e}") from e
-        except Exception as e:
-            if isinstance(e, (CoopAuthError, CoopAPIError)):
-                raise
-            raise CoopAPIError(f"Failed to get token: {e}") from e
 
     async def _api_request(self, method: str, url: str, **kwargs) -> Any:
-        """Make an authorized request to the Coop API."""
+        """Make an authorized request to the Coop API.
+
+        Requires valid session cookie for token authentication.
+        """
         await self._async_refresh_token()
 
         sub_key = self._get_sub_key_for_url(url)
@@ -417,7 +480,10 @@ class CoopAsyncClient:
     # --- Store & Deals API ---
 
     async def get_favorite_stores(self) -> list[Store]:
-        """Fetch the member's favorite stores."""
+        """Fetch the member's favorite stores.
+
+        Requires authentication (session cookie).
+        """
         data = await self._api_request(
             "GET", f"{STORE_BASE}/favorite-stores/me?api-version={API_V1}"
         )
@@ -435,8 +501,11 @@ class CoopAsyncClient:
     async def get_stores_by_coordinates(
         self, latitude: float, longitude: float
     ) -> list[Store]:
-        """Find nearby stores based on geographical coordinates."""
-        data = await self._api_request(
+        """Find nearby stores based on geographical coordinates.
+
+        Public endpoint - does not require session cookie.
+        """
+        data = await self._api_request_public(
             "GET",
             f"{STORE_BASE}/stores?latitude={latitude}&longitude={longitude}&api-version={API_V3}",
         )
@@ -448,8 +517,11 @@ class CoopAsyncClient:
         return [Store.from_dict(s) for s in stores if isinstance(s, dict)]
 
     async def get_store_info(self, ledger_account_number: str | int) -> StoreInfo:
-        """Fetch comprehensive store info, services and opening hours."""
-        data = await self._api_request(
+        """Fetch comprehensive store info, services and opening hours.
+
+        Public endpoint - does not require session cookie.
+        """
+        data = await self._api_request_public(
             "GET", f"{STORE_BASE}/stores/{ledger_account_number}?api-version={API_V3}"
         )
         return StoreInfo.from_dict(data)
@@ -461,12 +533,15 @@ class CoopAsyncClient:
         url = f"{OFFERS_BASE}/sorting-groups/{store_ledger_account_number}?grouped=true&api-version={API_V3}&clustered=true"
         return await self._api_request("GET", url)
 
-    # --- Recipe Search API ---
+    # --- Recipe Search API (public endpoints, no auth required) ---
 
     async def search_recipes(
         self, query: str = "", categories: list[str] | None = None
     ) -> RecipeSearchResult:
-        """Search recipes with optional text query and category filters."""
+        """Search recipes with optional text query and category filters.
+
+        Public endpoint - does not require session cookie.
+        """
         payload = {
             "session": {},
             "user": {
@@ -483,22 +558,28 @@ class CoopAsyncClient:
         if categories:
             payload["filters"] = [{"attributeName": "categories", "values": categories}]
 
-        data = await self._api_request("POST", f"{RECIPE_SEARCH_URL}?api-version={API_V1}", json=payload)
+        data = await self._api_request_public("POST", f"{RECIPE_SEARCH_URL}?api-version={API_V1}", json=payload)
         return RecipeSearchResult.from_dict(data)
 
     async def get_recipe_by_id(self, recipe_id: int | str) -> RecipeDetail:
-        """Get a full recipe by its external ID."""
+        """Get a full recipe by its external ID.
+
+        Public endpoint - does not require session cookie.
+        """
         url = f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}?api-version={API_V1}"
-        data = await self._api_request("GET", url)
+        data = await self._api_request_public("GET", url)
         return RecipeDetail.from_dict(data)
 
     async def get_recipes_by_external_ids(self, external_ids: list[int | str]) -> list[RecipeDetail]:
-        """Get multiple recipes by their external IDs in one request."""
+        """Get multiple recipes by their external IDs in one request.
+
+        Public endpoint - does not require session cookie.
+        """
         if not external_ids:
             return []
         ids_param = ",".join(str(i) for i in external_ids)
         url = f"{RECIPE_DETAIL_BASE}/recipes?recipeIds={ids_param}&api-version={API_V1}"
-        data = await self._api_request("GET", url)
+        data = await self._api_request_public("GET", url)
         recipes = []
         if isinstance(data, list):
             for item in data:
