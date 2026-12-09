@@ -1,14 +1,15 @@
-"""Global search models for Coop's personalization/search/global API."""
+"""Global Search models for Coop API."""
 
-from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any
 
 
 @dataclass
 class GlobalSearchResultItem:
     """A single item in global search results."""
-
     id: str = ""
     type: str = ""
     title: str = ""
@@ -18,7 +19,7 @@ class GlobalSearchResultItem:
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "GlobalSearchResultItem":
+    def from_dict(cls, data: dict[str, Any]) -> GlobalSearchResultItem:
         return cls(
             id=str(data.get("id") or ""),
             type=str(data.get("type") or ""),
@@ -29,41 +30,27 @@ class GlobalSearchResultItem:
             raw=data,
         )
 
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-    model_dump = to_dict
-
 
 @dataclass
 class GlobalSearchResults:
-    """Container for a section of search results (results, relatedResults, etc.)."""
-
+    """Container for a section of search results."""
     items: list[GlobalSearchResultItem] = field(default_factory=list)
     total_count: int = 0
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "GlobalSearchResults":
-        items = []
-        for item in data.get("items") or []:
-            if isinstance(item, dict):
-                items.append(GlobalSearchResultItem.from_dict(item))
+    def from_dict(cls, data: dict[str, Any]) -> GlobalSearchResults:
+        items = [GlobalSearchResultItem.from_dict(i) for i in data.get("items", []) if isinstance(i, dict)]
         return cls(
             items=items,
-            total_count=int(data.get("count") or data.get("totalCount") or 0),
+            total_count=data.get("totalCount", 0),
             raw=data,
         )
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-    model_dump = to_dict
 
 
 @dataclass
 class GlobalSearchResponse:
-    """Full response from the global search API."""
+    """Response from the global search API."""
 
     results: GlobalSearchResults = field(default_factory=GlobalSearchResults)
     related_results: GlobalSearchResults = field(default_factory=GlobalSearchResults)
@@ -76,68 +63,84 @@ class GlobalSearchResponse:
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "GlobalSearchResponse":
+    def from_dict(cls, data: dict[str, Any]) -> GlobalSearchResponse:
         return cls(
-            results=GlobalSearchResults.from_dict(data.get("results") or {}),
-            related_results=GlobalSearchResults.from_dict(data.get("relatedResults") or {}),
-            related_queries=list(data.get("relatedQueries") or []),
-            stores_results=GlobalSearchResults.from_dict(data.get("storesResults") or {}),
-            pointshop_results=GlobalSearchResults.from_dict(data.get("pointshopResults") or {}),
-            editorial_content_results=GlobalSearchResults.from_dict(data.get("editorialContentResults") or {}),
-            recipes_results=GlobalSearchResults.from_dict(data.get("recipesResults") or {}),
-            recipe_categories_results=GlobalSearchResults.from_dict(data.get("recipeCategoriesResults") or {}),
+            results=GlobalSearchResults.from_dict(data.get("results", {})),
+            related_results=GlobalSearchResults.from_dict(data.get("relatedResults", {})),
+            related_queries=list(data.get("relatedQueries", [])),
+            stores_results=GlobalSearchResults.from_dict(data.get("storesResults", {})),
+            pointshop_results=GlobalSearchResults.from_dict(data.get("pointshopResults", {})),
+            editorial_content_results=GlobalSearchResults.from_dict(data.get("editorialContentResults", {})),
+            recipes_results=GlobalSearchResults.from_dict(data.get("recipesResults", {})),
+            recipe_categories_results=GlobalSearchResults.from_dict(data.get("recipeCategoriesResults", {})),
             raw=data,
         )
-
-    def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
-
-    model_dump = to_dict
 
 
 @dataclass
 class GlobalSearchRequestBody:
-    """Request body for global search API."""
+    """Request body for the global search API."""
 
-    query: str
-    sections: dict[str, dict[str, int]] = field(default_factory=dict)
-    filters: dict[str, Any] = field(default_factory=dict)
-    custom_data: dict[str, Any] = field(default_factory=dict)
+    session: dict[str, Any] = field(default_factory=dict)
+    user: dict[str, Any] = field(default_factory=lambda: {
+        "dyid": None,
+        "active_consent_accepted": True,
+        "dyid_server": None,
+    })
+    query: str = ""
+    custom_data: dict[str, Any] = field(default_factory=lambda: {"consent": False})
+    results_options: dict[str, Any] = field(default_factory=dict)
+    stores_results_options: dict[str, Any] = field(default_factory=dict)
+    editorial_content_results_options: dict[str, Any] = field(default_factory=dict)
+    pointshop_results_options: dict[str, Any] = field(default_factory=dict)
+    recipes_results_options: dict[str, Any] = field(default_factory=dict)
+    recipes_is_food_box: bool = False
 
     def to_dict(self) -> dict[str, Any]:
+        """Convert to dictionary for JSON serialization."""
         return {
+            "session": self.session,
+            "user": self.user,
             "query": self.query,
-            "sections": self.sections,
-            "filters": self.filters,
             "customData": self.custom_data,
+            "resultsOptions": self.results_options,
+            "storesResultsOptions": self.stores_results_options,
+            "editorialContentResultsOptions": self.editorial_content_results_options,
+            "pointshopResultsOptions": self.pointshop_results_options,
+            "recipesResultsOptions": self.recipes_results_options,
         }
 
     @classmethod
-    def create_default(cls, query: str) -> "GlobalSearchRequestBody":
-        """Create a default request body with standard sections and filters."""
-        now_iso = datetime.now().isoformat() + "Z"
+    def build(
+        cls,
+        query: str = "",
+        *,
+        results_take: int = 4,
+        stores_take: int = 4,
+        editorial_take: int = 4,
+        pointshop_take: int = 6,
+        recipes_take: int = 5,
+        recipes_is_food_box: bool = False,
+    ) -> GlobalSearchRequestBody:
+        """Build a request body with configurable options."""
+        now = datetime.now(timezone.utc)
+        ts = now.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] + "Z"
+
         return cls(
             query=query,
-            sections={
-                "results": {"skip": 0, "take": 10},
-                "relatedResults": {"skip": 0, "take": 5},
-                "relatedQueries": {"skip": 0, "take": 5},
-                "storesResults": {"skip": 0, "take": 5},
-                "pointshopResults": {"skip": 0, "take": 5},
-                "editorialContentResults": {"skip": 0, "take": 5},
-                "recipesResults": {"skip": 0, "take": 5},
-                "recipeCategoriesResults": {"skip": 0, "take": 5},
+            recipes_is_food_box=recipes_is_food_box,
+            results_options={"pagination": {"from": 0, "size": results_take}},
+            stores_results_options={"pagination": {"from": 0, "size": stores_take}},
+            editorial_content_results_options={"pagination": {"from": 0, "size": editorial_take}},
+            pointshop_results_options={
+                "filters": [
+                    {"attributeName": "validityStartDate", "values": [{"from": ts, "includeLower": True, "includeUpper": False}]},
+                    {"attributeName": "validityEndDate", "values": [{"from": ts, "includeLower": True, "includeUpper": False}]},
+                ],
+                "pagination": {"from": 0, "size": pointshop_take},
             },
-            filters={
-                "pointshop": {
-                    "validFrom": now_iso,
-                    "validTo": now_iso,
-                },
-                "recipes": {
-                    "foodBox": False,
-                },
-            },
-            custom_data={
-                "consent": True,
+            recipes_results_options={
+                "isFoodBox": recipes_is_food_box,
+                "pagination": {"from": 0, "size": recipes_take},
             },
         )

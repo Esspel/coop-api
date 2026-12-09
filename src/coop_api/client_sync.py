@@ -7,6 +7,7 @@ import httpx
 
 from .config import (
     API_V1,
+    API_V2,
     DEFAULT_SUB_KEY,
     GLOBAL_SEARCH_SUB_KEY,
     GLOBAL_SEARCH_URL,
@@ -19,6 +20,7 @@ from .config import (
 )
 from .exceptions import CoopAPIError, CoopAuthError, CoopConnectionError, CoopNotFoundError
 from .models import (
+    GlobalSearchRequestBody,
     GlobalSearchResponse,
     RecipeDetail,
     RecipeSearchResult,
@@ -205,34 +207,44 @@ class CoopSyncClient:
                     recipes.append(RecipeDetail.from_dict(item))
         return recipes
 
-    def global_search(self, query: str = "") -> GlobalSearchResponse:
+    def global_search(
+        self,
+        query: str = "",
+        store: str = "253000",
+        results_take: int = 4,
+        stores_take: int = 4,
+        editorial_take: int = 4,
+        pointshop_take: int = 6,
+        recipes_take: int = 5,
+        recipes_is_food_box: bool = False,
+    ) -> GlobalSearchResponse:
         """Global search across products, recipes, and articles.
 
         Public endpoint - does not require session cookie.
         """
-        payload = {
-            "session": {},
-            "user": {
-                "dyid": None,
-                "active_consent_accepted": True,
-                "dyid_server": None,
-            },
-            "resultsOptions": {
-                "facets": [{"attributeName": "categories", "type": "distinct"}]
-            },
-        }
-        if query:
-            payload["query"] = query
+        body = GlobalSearchRequestBody.build(
+            query=query,
+            results_take=results_take,
+            stores_take=stores_take,
+            editorial_take=editorial_take,
+            pointshop_take=pointshop_take,
+            recipes_take=recipes_take,
+            recipes_is_food_box=recipes_is_food_box,
+        )
+        body.custom_data["store"] = store
 
         response = self._client.post(
-            f"{GLOBAL_SEARCH_URL}?api-version={API_V2}&subscription-key={GLOBAL_SEARCH_SUB_KEY}",
+            f"{GLOBAL_SEARCH_URL}?api-version={API_V2}&store={store}&device=desktop&direct=true",
             headers={
                 "Content-Type": "application/json",
-                "Accept": "application/json",
-                "Ocp-Apim-Subscription-Key": DEFAULT_SUB_KEY,
+                "Accept": "application/json, text/plain, */*",
+                "Accept-Language": "sv-SE,sv;q=0.9",
+                "Origin": "https://www.coop.se",
+                "Referer": "https://www.coop.se/",
+                "Ocp-Apim-Subscription-Key": GLOBAL_SEARCH_SUB_KEY,
                 "User-Agent": "coopapp-ios-7.34",
             },
-            json=payload,
+            json=body.to_dict(),
         )
         if response.status_code >= 400:
             raise CoopAPIError(f"API error {response.status_code}: {response.text}")

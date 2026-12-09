@@ -31,6 +31,7 @@ from .config import (
 )
 from .exceptions import CoopAPIError, CoopAuthError, CoopConnectionError, CoopNotFoundError
 from .models import (
+    GlobalSearchRequestBody,
     GlobalSearchResponse,
     LoyaltyBalance,
     LoyaltySummary,
@@ -574,29 +575,44 @@ class CoopAsyncClient:
         data = await self._api_request_public("POST", f"{RECIPE_SEARCH_URL}?api-version={API_V1}", json=payload)
         return RecipeSearchResult.from_dict(data)
 
-    async def global_search(self, query: str = "") -> GlobalSearchResponse:
+    async def global_search(
+        self,
+        query: str = "",
+        store: str = "253000",
+        results_take: int = 4,
+        stores_take: int = 4,
+        editorial_take: int = 4,
+        pointshop_take: int = 6,
+        recipes_take: int = 5,
+        recipes_is_food_box: bool = False,
+    ) -> GlobalSearchResponse:
         """Global search across products, recipes, and articles.
 
         Public endpoint - does not require session cookie.
         """
-        payload = {
-            "session": {},
-            "user": {
-                "dyid": None,
-                "active_consent_accepted": True,
-                "dyid_server": None,
-            },
-            "resultsOptions": {
-                "facets": [{"attributeName": "categories", "type": "distinct"}]
-            },
-        }
-        if query:
-            payload["query"] = query
+        body = GlobalSearchRequestBody.build(
+            query=query,
+            results_take=results_take,
+            stores_take=stores_take,
+            editorial_take=editorial_take,
+            pointshop_take=pointshop_take,
+            recipes_take=recipes_take,
+            recipes_is_food_box=recipes_is_food_box,
+        )
+        body.custom_data["store"] = store
 
         data = await self._api_request_public(
             "POST",
-            f"{GLOBAL_SEARCH_URL}?api-version={API_V2}&subscription-key={GLOBAL_SEARCH_SUB_KEY}",
-            json=payload,
+            f"{GLOBAL_SEARCH_URL}?api-version={API_V2}&store={store}&device=desktop&direct=true",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/plain, */*",
+                "Accept-Language": "sv-SE,sv;q=0.9",
+                "Origin": "https://www.coop.se",
+                "Referer": "https://www.coop.se/",
+                "Ocp-Apim-Subscription-Key": GLOBAL_SEARCH_SUB_KEY,
+            },
+            json=body.to_dict(),
         )
         return GlobalSearchResponse.from_dict(data)
 
