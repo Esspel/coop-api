@@ -5,12 +5,14 @@ src/coop_api/client_async.py
 src/coop_api/client_sync.py
 src/coop_api/config.py
 src/coop_api/exceptions.py
+src/coop_api/py.typed
 src/coop_api.egg-info/PKG-INFO
 src/coop_api.egg-info/SOURCES.txt
 src/coop_api.egg-info/dependency_links.txt
 src/coop_api.egg-info/requires.txt
 src/coop_api.egg-info/top_level.txt
 src/coop_api/models/__init__.py
+src/coop_api/models/global_search.py
 src/coop_api/models/loyalty.py
 src/coop_api/models/offers.py
 src/coop_api/models/purchase_history.py

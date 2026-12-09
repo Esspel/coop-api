@@ -8,6 +8,8 @@ import httpx
 from .config import (
     API_V1,
     DEFAULT_SUB_KEY,
+    GLOBAL_SEARCH_SUB_KEY,
+    GLOBAL_SEARCH_URL,
     HTTP_TIMEOUT,
     MAX_QUERY_LENGTH,
     MAX_RETRIES,
@@ -17,6 +19,7 @@ from .config import (
 )
 from .exceptions import CoopAPIError, CoopAuthError, CoopConnectionError, CoopNotFoundError
 from .models import (
+    GlobalSearchResponse,
     RecipeDetail,
     RecipeSearchResult,
 )
@@ -201,6 +204,39 @@ class CoopSyncClient:
                 if isinstance(item, dict):
                     recipes.append(RecipeDetail.from_dict(item))
         return recipes
+
+    def global_search(self, query: str = "") -> GlobalSearchResponse:
+        """Global search across products, recipes, and articles.
+
+        Public endpoint - does not require session cookie.
+        """
+        payload = {
+            "session": {},
+            "user": {
+                "dyid": None,
+                "active_consent_accepted": True,
+                "dyid_server": None,
+            },
+            "resultsOptions": {
+                "facets": [{"attributeName": "categories", "type": "distinct"}]
+            },
+        }
+        if query:
+            payload["query"] = query
+
+        response = self._client.post(
+            f"{GLOBAL_SEARCH_URL}?api-version={API_V2}&subscription-key={GLOBAL_SEARCH_SUB_KEY}",
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                "Ocp-Apim-Subscription-Key": DEFAULT_SUB_KEY,
+                "User-Agent": "coopapp-ios-7.34",
+            },
+            json=payload,
+        )
+        if response.status_code >= 400:
+            raise CoopAPIError(f"API error {response.status_code}: {response.text}")
+        return GlobalSearchResponse.from_dict(response.json())
 
     def close(self) -> None:
         """Close the HTTP client."""

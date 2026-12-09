@@ -17,6 +17,8 @@ from .config import (
     API_V3,
     API_V4,
     DEFAULT_SUB_KEY,
+    GLOBAL_SEARCH_SUB_KEY,
+    GLOBAL_SEARCH_URL,
     OFFERS_BASE,
     PERSONAL_OFFERS_BASE,
     RECEIPT_SUB_KEY,
@@ -29,6 +31,7 @@ from .config import (
 )
 from .exceptions import CoopAPIError, CoopAuthError, CoopConnectionError, CoopNotFoundError
 from .models import (
+    GlobalSearchResponse,
     LoyaltyBalance,
     LoyaltySummary,
     LoyaltyTimeline,
@@ -570,6 +573,32 @@ class CoopAsyncClient:
 
         data = await self._api_request_public("POST", f"{RECIPE_SEARCH_URL}?api-version={API_V1}", json=payload)
         return RecipeSearchResult.from_dict(data)
+
+    async def global_search(self, query: str = "") -> GlobalSearchResponse:
+        """Global search across products, recipes, and articles.
+
+        Public endpoint - does not require session cookie.
+        """
+        payload = {
+            "session": {},
+            "user": {
+                "dyid": None,
+                "active_consent_accepted": True,
+                "dyid_server": None,
+            },
+            "resultsOptions": {
+                "facets": [{"attributeName": "categories", "type": "distinct"}]
+            },
+        }
+        if query:
+            payload["query"] = query
+
+        data = await self._api_request_public(
+            "POST",
+            f"{GLOBAL_SEARCH_URL}?api-version={API_V2}&subscription-key={GLOBAL_SEARCH_SUB_KEY}",
+            json=payload,
+        )
+        return GlobalSearchResponse.from_dict(data)
 
     async def get_recipe_by_id(self, recipe_id: int | str) -> RecipeDetail:
         """Get a full recipe by its external ID.

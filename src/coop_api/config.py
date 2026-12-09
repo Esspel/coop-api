@@ -26,6 +26,10 @@ OFFERS_BASE: Final[str] = "https://external.api.coop.se/dke/offers"
 RECIPE_SEARCH_URL: Final[str] = "https://external.api.coop.se/personalization/search/recipes"
 RECIPE_DETAIL_BASE: Final[str] = "https://proxy.api.coop.se/external/recipe"
 
+# Global Search API
+GLOBAL_SEARCH_URL: Final[str] = "https://external.api.coop.se/personalization/search/global"
+GLOBAL_SEARCH_SUB_KEY: Final[str] = "3becf0ce306f41a1ae94077c16798187"
+
 # API Versions
 API_V1: Final[str] = "v1"
 API_V2: Final[str] = "v2"

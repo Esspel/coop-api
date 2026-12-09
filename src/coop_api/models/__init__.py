@@ -1,5 +1,11 @@
 """Data models for Coop API responses."""
 
+from .global_search import (
+    GlobalSearchRequestBody,
+    GlobalSearchResponse,
+    GlobalSearchResultItem,
+    GlobalSearchResults,
+)
 from .loyalty import (
     BonusLevel,
     LoyaltyBalance,
@@ -35,6 +41,11 @@ from .store import (
 )
 
 __all__ = [
+    # Global Search
+    "GlobalSearchRequestBody",
+    "GlobalSearchResponse",
+    "GlobalSearchResultItem",
+    "GlobalSearchResults",
     # Loyalty
     "LoyaltyBalance",
     "LoyaltySummary",
