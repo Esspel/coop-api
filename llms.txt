@@ -1,0 +1,27 @@
+# Coop API – Python Client for Coop Sverige (coop-api)
+
+> Unofficial async and sync Python client library for interacting with Coop Sverige's (Coop Sweden) APIs. Provides typed dataclasses, automatic JWT token management, and built-in subscription key handling for recipes, shopping lists, personal offers, store info/deals, loyalty bonus points, and purchase history.
+
+## Key Facts
+- **Package Name:** `coop-api` (`pip install coop-api`)
+- **Import Module:** `coop_api`
+- **Clients:**
+  - `CoopAsyncClient` (uses `aiohttp.ClientSession` — designed for Home Assistant and async apps)
+  - `CoopSyncClient` (uses `httpx` context manager — designed for MCP servers and CLI/scripts)
+- **Authentication:** Public endpoints (recipes, stores) work with default built-in subscription keys; member endpoints (loyalty, shopping lists, personal offers, purchase history) require a `.AspNetCore.Cookies` `session_cookie`.
+- **Exception Hierarchy:** `CoopAPIError`, `CoopAuthError`, `CoopConnectionError`, `CoopRateLimitError`
+
+## Supported API Domains & Models
+- **Loyalty / Bonus:** `LoyaltyBalance`, `LoyaltySummary`, `LoyaltyTimeline`
+- **Shopping Lists:** `ShoppingList`, `ShoppingListItem`, `ShoppingListAction` (full CRUD + batch actions)
+- **Personal Offers:** `PersonalOffer` (list, activate, add to shopping list)
+- **Stores & Deals:** `Store`, `StoreInfo`, `Deal`, `SortingGroup` (favorites, nearby coordinates, opening hours, store campaigns)
+- **Recipes:** `RecipeSearchResult`, `RecipeDetail`, `RecipeIngredient` (search, single/batch details)
+- **Purchase History:** `PurchaseHistory`, `PurchaseHistoryEntry`
+
+## Ecosystem (Built with `coop-api`)
+- **MCP Server:** `Esspel/mcp_coop_sverige` (Model Context Protocol server for Claude, Cursor & ChatGPT)
+- **Home Assistant Integration:** `Esspel/ha_coop_sverige` (HACS custom component)
+
+## Documentation
+- [README.md](https://github.com/Esspel/coop-api/blob/main/README.md): Installation, async/sync code examples, API coverage, and error handling.
