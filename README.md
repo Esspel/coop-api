@@ -1,6 +1,15 @@
-# Coop API
+# Coop API – Async & Sync Python Client for Coop Sverige
+
+[![PyPI version](https://img.shields.io/pypi/v/coop-api.svg)](https://pypi.org/project/coop-api/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
+[![Typed](https://img.shields.io/badge/typing-typed-008A14.svg)](https://github.com/Esspel/coop-api)
 
 A shared Python library for interacting with Coop Sverige's APIs. This library provides both async and sync clients for use in Home Assistant integrations and MCP servers.
+
+## Ecosystem & Projects Using `coop-api`
+
+- **[Coop Sverige MCP Server](https://github.com/Esspel/mcp_coop_sverige)** – Connect Coop recipes, shopping lists, and offers to Claude Desktop, Cursor, and ChatGPT.
+- **[Coop Sverige for Home Assistant](https://github.com/Esspel/ha_coop_sverige)** – HACS integration for Coop shopping lists (Todo), bonus points, and Lovelace cards.
 
 ## Features
 
@@ -131,6 +140,3 @@ ruff check .
 mypy src/coop_api
 ```
 
-## License
-
-MIT
