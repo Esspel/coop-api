@@ -84,12 +84,16 @@ with CoopSyncClient(api_key="your_subscription_key") as client:
 
 | Domain | Endpoints | Models |
 |--------|-----------|--------|
-| **Loyalty/Bonus** | Balance, Yearly Summary, Timeline | `LoyaltyBalance`, `LoyaltySummary`, `LoyaltyTimeline` |
-| **Shopping Lists** | CRUD lists, CRUD items, Batch actions | `ShoppingList`, `ShoppingListItem`, `ShoppingListAction` |
+| **Loyalty/Bonus** | Balance, Yearly Summary, Timeline, Household, Associations, Points Matrix, Expiring Points, Monthly Earnings, Previous Summary, Timeline Summary, Consumption, Health Summary, Transactions (points/withdrawals/bonus by month or date range), Voucher details, Connected cards | `LoyaltyBalance`, `LoyaltySummary`, `LoyaltyTimeline`, `Household`, `BonusTransactions`, ... |
+| **Shopping Lists** | CRUD lists, CRUD items, Batch actions (proxy v2) | `ShoppingList`, `ShoppingListItem`, `ShoppingListAction` |
+| **Smart Shopping Lists** | External v3: lists, suggested list, ingredients, grouped recommendations, rename, add/remove recipe | `SmartShoppingListData`, `SuggestedList`, `GroupedRecommendations` |
 | **Personal Offers** | List offers, Activate offer, Add to list | `PersonalOffer` |
-| **Stores** | Favorite stores, Nearby stores, Store info, Deals | `Store`, `StoreInfo`, `Deal`, `SortingGroup` |
-| **Recipes** | Search, Detail by ID, Batch detail | `RecipeSearchResult`, `RecipeDetail`, `RecipeIngredient` |
+| **Stores** | Favorite stores (+add/remove), Nearby stores (`/stores/map`), By IDs, Store info, Sub-pages, Campaign pages, Deals | `Store`, `StoreInfo`, `StoreSubPage`, `CampaignPage`, `Deal`, `SortingGroup` |
+| **Recipes** | Search, Detail by ID, Batch detail, Rating (+mine, rate), Comments, Favorites, Categories, Product substitutes, Search by EAN | `RecipeSearchResult`, `RecipeDetail`, `RecipeIngredient`, `RecipeRating`, `RecipeComment` |
 | **Purchase History** | Monthly history | `PurchaseHistory`, `PurchaseHistoryEntry` |
+| **Profile** | Get/create/update profile, Favorite products (list/add/remove), Current user | `UserProfile`, `FavoriteProduct`, `CurrentUser` |
+| **Personalization Search** | Products, Stores, Entities, By-attribute, By-ID, Pointshop, Autocomplete, Related/multiple-related, Promotions, Popular/basket/complementary/recent (+recipes recent) recommendations | `SearchResultsPage`, `SearchEntity`, `AutocompleteResult`, `RecommendationResult` |
+| **Articles** | Sustainability info by article ID | `ArticleSustainability` |
 
 ## Configuration
 
@@ -97,7 +101,8 @@ The library uses these default subscription keys (discovered from network traffi
 
 - **Default**: `3becf0ce306f41a1ae94077c16798187` - Used for most APIs
 - **Receipt/Shopping Lists**: `1859ada0cc7f4a60b6b9a60a60adc75d` - For shopping list APIs
-- **Stores**: `f3f6b13120404943b4258d17a9cdf45a` - For store APIs
+- **Stores**: `990520e65cc44eef89e9e9045b57f4e9` - For store APIs
+- **Smart Shopping Lists**: `4dd47c7949da4e76999607ffb9b5659e` - For external smart-list v3 APIs
 
 You can override by providing a custom `subscription_key` when creating the client.
 

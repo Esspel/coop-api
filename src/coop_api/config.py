@@ -10,7 +10,8 @@ TOKEN_URL: Final[str] = "https://www.coop.se/api/spa/token"
 # Subscription keys for different API domains
 DEFAULT_SUB_KEY: Final[str] = "3becf0ce306f41a1ae94077c16798187"
 RECEIPT_SUB_KEY: Final[str] = "1859ada0cc7f4a60b6b9a60a60adc75d"
-STORE_SUB_KEY: Final[str] = "f3f6b13120404943b4258d17a9cdf45a"
+STORE_SUB_KEY: Final[str] = "990520e65cc44eef89e9e9045b57f4e9"
+SMART_SHOPPING_LIST_SUB_KEY: Final[str] = "4dd47c7949da4e76999607ffb9b5659e"
 
 # Shopping Lists API
 SHOPPING_LIST_BASE: Final[str] = "https://proxy.api.coop.se/digital/shoppinglist"
@@ -30,11 +31,26 @@ RECIPE_DETAIL_BASE: Final[str] = "https://proxy.api.coop.se/external/recipe"
 GLOBAL_SEARCH_URL: Final[str] = "https://external.api.coop.se/personalization/search/global"
 GLOBAL_SEARCH_SUB_KEY: Final[str] = "3becf0ce306f41a1ae94077c16798187"
 
+# User Profile API
+PROFILE_BASE: Final[str] = "https://external.api.coop.se/digital/profileapi"
+
+# Smart Shopping List API (external host, v3)
+SMART_SHOPPING_LIST_BASE: Final[str] = "https://external.api.coop.se/digital/shoppinglist"
+
+# Personalization search (products, stores, autocomplete, pointshop, recommend)
+PERSONALIZATION_BASE: Final[str] = "https://external.api.coop.se/personalization"
+
+# Article sustainability service
+ARTICLE_BASE: Final[str] = "https://external.api.coop.se/articleservice"
+
 # API Versions
 API_V1: Final[str] = "v1"
 API_V2: Final[str] = "v2"
 API_V3: Final[str] = "v3"
 API_V4: Final[str] = "v4"
+API_V5: Final[str] = "v5"
+API_V6: Final[str] = "v6"
+API_V7: Final[str] = "v7"
 
 # HTTP Defaults
 DEFAULT_TIMEOUT: Final[float] = 15.0

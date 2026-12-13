@@ -8,22 +8,33 @@ import httpx
 from .config import (
     API_V1,
     API_V2,
+    ARTICLE_BASE,
     DEFAULT_SUB_KEY,
     GLOBAL_SEARCH_SUB_KEY,
     GLOBAL_SEARCH_URL,
     HTTP_TIMEOUT,
     MAX_QUERY_LENGTH,
     MAX_RETRIES,
+    PERSONALIZATION_BASE,
     RECIPE_DETAIL_BASE,
     RECIPE_SEARCH_URL,
     RETRY_BACKOFF_SECONDS,
+    STORE_BASE,
+    STORE_SUB_KEY,
 )
 from .exceptions import CoopAPIError, CoopAuthError, CoopConnectionError, CoopNotFoundError
 from .models import (
+    ArticleSustainability,
+    AutocompleteResult,
     GlobalSearchRequestBody,
     GlobalSearchResponse,
+    RecipeComment,
     RecipeDetail,
+    RecipeRating,
     RecipeSearchResult,
+    SearchEntity,
+    SearchResultsPage,
+    Store,
 )
 
 _LOGGER = None  # Will be set by consumer
@@ -249,6 +260,89 @@ class CoopSyncClient:
         if response.status_code >= 400:
             raise CoopAPIError(f"API error {response.status_code}: {response.text}")
         return GlobalSearchResponse.from_dict(response.json())
+
+    def _get_public(self, url: str, *, store_key: bool = False) -> Any:
+        headers = {**self._get_headers(), "Ocp-Apim-Subscription-Key": STORE_SUB_KEY if store_key else DEFAULT_SUB_KEY}
+        try:
+            r = self._client.get(url, headers=headers)
+        except httpx.HTTPError as e:
+            raise CoopConnectionError(str(e)) from e
+        if r.status_code == 404:
+            raise CoopNotFoundError(url)
+        if r.status_code >= 400:
+            raise CoopAPIError(f"API error {r.status_code}: {r.text}")
+        return r.json()
+
+    def _post_public(self, url: str, payload: Any) -> Any:
+        try:
+            r = self._client.post(url, json=payload, headers={**self._get_headers(), "Content-Type": "application/json"})
+        except httpx.HTTPError as e:
+            raise CoopConnectionError(str(e)) from e
+        if r.status_code == 404:
+            raise CoopNotFoundError(url)
+        if r.status_code >= 400:
+            raise CoopAPIError(f"API error {r.status_code}: {r.text}")
+        return r.json()
+
+    def get_stores_by_coordinates(self, latitude: float, longitude: float, *, limit: int | None = None) -> list[Store]:
+        import math
+
+        data = self._get_public(f"{STORE_BASE}/stores/map?conceptIds=12,6,95&invertFilter=true&api-version={API_V2}", store_key=True)
+        rows = data if isinstance(data, list) else data.get("stores") or [] if isinstance(data, dict) else []
+        out = []
+        for s in rows:
+            if not isinstance(s, dict):
+                continue
+            st = Store.from_dict(s)
+            if st.latitude or st.longitude:
+                dlat, dlon = math.radians(st.latitude - latitude), math.radians(st.longitude - longitude)
+                a = math.sin(dlat / 2) ** 2 + math.cos(math.radians(latitude)) * math.cos(math.radians(st.latitude)) * math.sin(dlon / 2) ** 2
+                st.distance_km = 6371 * 2 * math.asin(min(1.0, math.sqrt(a)))
+            out.append(st)
+        out.sort(key=lambda x: x.distance_km if x.distance_km is not None else float("inf"))
+        return out[:limit] if limit else out
+
+    def get_store_info_sync(self, ledger: str | int) -> dict[str, Any]:
+        return self._get_public(f"{STORE_BASE}/stores/{ledger}?api-version={API_V1}", store_key=True)  # type: ignore[no-any-return]
+
+    def search_products_loop(self, query: str, *, store_id: str | int | None = None, page: int = 0, take: int = 20, quick_search: bool = False) -> SearchResultsPage:
+        params = f"?api-version={API_V2}" + (f"&store={store_id}" if store_id else "") + ("&quickSearch=true" if quick_search else "")
+        data = self._post_public(f"{PERSONALIZATION_BASE}/search/products{params}", {"query": query, "resultsOptions": {"skip": page * take, "take": take}, "relatedResultsOptions": {"skip": 0, "take": 16}})
+        return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
+
+    def search_stores_loop(self, query: str, *, take: int = 4) -> SearchResultsPage:
+        body = {"session": {}, "user": {"active_consent_accepted": True}, "query": query, "resultsOptions": {"skip": 0, "take": take}}
+        data = self._post_public(f"{PERSONALIZATION_BASE}/search/stores?api-version={API_V2}", body)
+        return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
+
+    def autocomplete(self, query: str, *, take: int = 5) -> AutocompleteResult:
+        data = self._post_public(
+            f"{PERSONALIZATION_BASE}/search/auto-complete?api-version={API_V2}", {"session": {}, "user": {"active_consent_accepted": True}, "query": query, "resultsOptions": {"skip": 0, "take": take}}
+        )
+        return AutocompleteResult.from_dict(data if isinstance(data, dict) else {})
+
+    def search_entities_by_id(self, ids: list[str | int], *, store_id: str | int | None = None) -> list[SearchEntity]:
+        params = f"?api-version={API_V2}" + (f"&store={store_id}" if store_id else "")
+        data = self._post_public(f"{PERSONALIZATION_BASE}/search/entities/by-id{params}", list(ids))
+        r = data.get("results") if isinstance(data, dict) else None
+        items = (r or {}).get("items") or [] if isinstance(r, dict) else []
+        return [SearchEntity.from_dict(x) for x in items if isinstance(x, dict)]
+
+    def get_article_sustainability(self, article_id: str | int) -> ArticleSustainability:
+        data = self._get_public(f"{ARTICLE_BASE}/search/articles/sustainability/{article_id}?api-version={API_V1}")
+        return ArticleSustainability.from_dict(data if isinstance(data, dict) else {}, str(article_id))
+
+    def get_recipe_rating(self, recipe_id: str | int) -> RecipeRating:
+        data = self._get_public(f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/rating?api-version={API_V1}")
+        return RecipeRating.from_dict(data if isinstance(data, dict) else {})
+
+    def get_recipe_comments(self, recipe_id: str | int) -> list[RecipeComment]:
+        data = self._get_public(f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/comments?api-version={API_V1}")
+        rows = data if isinstance(data, list) else (data.get("comments") or []) if isinstance(data, dict) else []
+        return [RecipeComment.from_dict(x) for x in rows if isinstance(x, dict)]
+
+    def get_recipe_categories(self) -> Any:
+        return self._get_public(f"{RECIPE_DETAIL_BASE}/categories?api-version={API_V1}")
 
     def close(self) -> None:
         """Close the HTTP client."""

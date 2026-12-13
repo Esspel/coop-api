@@ -107,6 +107,43 @@ class TestCoopAsyncClientPublicEndpoints:
         assert "Authorization" not in call_kwargs.get("headers", {})
 
     @pytest.mark.asyncio
+    async def test_search_products_loop_without_cookie(self, client, mock_session):
+        mock_response = make_mock_response(json_data={"results": {"count": 1, "items": [{"id": "1", "type": "Product", "title": "Mjölk"}]}})
+        mock_session.request = make_mock_session_method(mock_response)
+        result = await client.search_products_loop("mjölk", store_id="253000")
+        assert result.count == 1 and result.items[0].title == "Mjölk"
+        call_kwargs = mock_session.request.call_args[1]
+        assert "Authorization" not in call_kwargs.get("headers", {})
+
+    @pytest.mark.asyncio
+    async def test_autocomplete_without_cookie(self, client, mock_session):
+        mock_response = make_mock_response(json_data={"queries": ["mjölk"], "scopedQuery": "mj"})
+        mock_session.request = make_mock_session_method(mock_response)
+        result = await client.autocomplete("mj")
+        assert result.queries == ["mjölk"]
+
+    @pytest.mark.asyncio
+    async def test_get_stores_by_ids_without_cookie(self, client, mock_session):
+        mock_response = make_mock_response(json_data={"stores": [{"storeId": "253000", "name": "Coop"}]})
+        mock_session.request = make_mock_session_method(mock_response)
+        result = await client.get_stores_by_ids(["253000"])
+        assert len(result) == 1
+
+    @pytest.mark.asyncio
+    async def test_get_article_sustainability_without_cookie(self, client, mock_session):
+        mock_response = make_mock_response(json_data={"foo": "bar"})
+        mock_session.request = make_mock_session_method(mock_response)
+        result = await client.get_article_sustainability("123")
+        assert result.article_id == "123" and result.raw == {"foo": "bar"}
+
+    @pytest.mark.asyncio
+    async def test_get_recipe_comments_without_cookie(self, client, mock_session):
+        mock_response = make_mock_response(json_data=[{"comment": "Nice"}])
+        mock_session.request = make_mock_session_method(mock_response)
+        result = await client.get_recipe_comments(42)
+        assert len(result) == 1
+
+    @pytest.mark.asyncio
     async def test_get_store_info_without_cookie(self, client, mock_session):
         """Store info should work without session cookie."""
         mock_response = make_mock_response(
@@ -265,7 +302,7 @@ class TestSubscriptionKeySelection:
 
     def test_store_uses_store_sub_key(self, client):
         url = "https://proxy.api.coop.se/external/store/stores/123"
-        assert client._get_sub_key_for_url(url) == "f3f6b13120404943b4258d17a9cdf45a"
+        assert client._get_sub_key_for_url(url) == "990520e65cc44eef89e9e9045b57f4e9"
 
     def test_recipe_search_uses_default_key(self, client):
         url = "https://external.api.coop.se/personalization/search/recipes"

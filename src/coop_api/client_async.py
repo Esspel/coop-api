@@ -16,33 +16,70 @@ from .config import (
     API_V2,
     API_V3,
     API_V4,
+    API_V5,
+    API_V6,
+    API_V7,
+    ARTICLE_BASE,
     DEFAULT_SUB_KEY,
     GLOBAL_SEARCH_SUB_KEY,
     GLOBAL_SEARCH_URL,
     OFFERS_BASE,
     PERSONAL_OFFERS_BASE,
+    PERSONALIZATION_BASE,
+    PROFILE_BASE,
     RECEIPT_SUB_KEY,
     RECIPE_DETAIL_BASE,
     RECIPE_SEARCH_URL,
     SHOPPING_LIST_BASE,
+    SMART_SHOPPING_LIST_BASE,
+    SMART_SHOPPING_LIST_SUB_KEY,
     STORE_BASE,
     STORE_SUB_KEY,
     TOKEN_URL,
 )
 from .exceptions import CoopAPIError, CoopAuthError, CoopConnectionError, CoopNotFoundError
 from .models import (
+    ArticleSustainability,
+    Associations,
+    AutocompleteResult,
+    BonusTransactions,
+    CampaignPage,
+    ConnectedCard,
+    Consumption,
+    CurrentUser,
+    ExpiringPoints,
+    FavoriteProduct,
     GlobalSearchRequestBody,
     GlobalSearchResponse,
+    GroupedRecommendations,
+    HealthSummary,
+    Household,
+    IngredientSuggestion,
     LoyaltyBalance,
     LoyaltySummary,
+    LoyaltySummaryPrevious,
     LoyaltyTimeline,
+    LoyaltyTransaction,
+    MonthlyEarnings,
     PersonalOffer,
+    PointsMatrix,
     PurchaseHistory,
+    RecipeComment,
     RecipeDetail,
+    RecipeRating,
     RecipeSearchResult,
+    RecommendationResult,
+    SearchEntity,
+    SearchResultsPage,
     ShoppingList,
+    SmartShoppingListData,
     Store,
     StoreInfo,
+    StoreSubPage,
+    SuggestedList,
+    TimelineSummary,
+    UserProfile,
+    VoucherDetails,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,11 +103,7 @@ class CoopAsyncClient:
         """
         self.session = session
         self._session_cookie = session_cookie
-        self._sub_key = (
-            subscription_key.strip()
-            if (subscription_key and isinstance(subscription_key, str) and subscription_key.strip())
-            else DEFAULT_SUB_KEY
-        )
+        self._sub_key = subscription_key.strip() if (subscription_key and isinstance(subscription_key, str) and subscription_key.strip()) else DEFAULT_SUB_KEY
         self._access_token: str | None = None
         self._token_expires: datetime = datetime.now(tz=timezone.utc)
         self._closed = False
@@ -96,10 +129,16 @@ class CoopAsyncClient:
 
     def _get_sub_key_for_url(self, url: str) -> str:
         """Return the correct subscription key based on target API domain and path."""
+        if "/articleservice" in url:
+            return DEFAULT_SUB_KEY
+        if "external.api.coop.se/digital/shoppinglist" in url:
+            return SMART_SHOPPING_LIST_SUB_KEY
         if "/digital/shoppinglist" in url:
             return RECEIPT_SUB_KEY
         if "/external/store" in url:
             return STORE_SUB_KEY
+        if "/personalization" in url or "/digital/profileapi" in url:
+            return DEFAULT_SUB_KEY
         if "/personalization/search/recipes" in url or "/external/recipe" in url:
             return DEFAULT_SUB_KEY
         if "/digital/personaloffers" in url:
@@ -117,9 +156,7 @@ class CoopAsyncClient:
         """
         async with self._token_lock:
             # Double-check after acquiring lock
-            if self._access_token and datetime.now(
-                tz=timezone.utc
-            ) < self._token_expires - timedelta(minutes=5):
+            if self._access_token and datetime.now(tz=timezone.utc) < self._token_expires - timedelta(minutes=5):
                 return
 
             if not self._session_cookie:
@@ -129,11 +166,7 @@ class CoopAsyncClient:
                 headers = {
                     "Cookie": f".AspNetCore.Cookies={self._session_cookie}",
                     "Accept": "application/json",
-                    "User-Agent": (
-                        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                        "AppleWebKit/537.36 (KHTML, like Gecko) "
-                        "Chrome/120.0.0.0 Safari/537.36"
-                    ),
+                    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"),
                 }
                 async with self.session.get(
                     TOKEN_URL,
@@ -155,18 +188,14 @@ class CoopAsyncClient:
                     expires_str = result.get("expires") or result.get("expires_in")
                     if expires_str:
                         if isinstance(expires_str, (int, float)):
-                            self._token_expires = datetime.now(tz=timezone.utc) + timedelta(
-                                seconds=expires_str
-                            )
+                            self._token_expires = datetime.now(tz=timezone.utc) + timedelta(seconds=expires_str)
                         else:
                             try:
                                 self._token_expires = datetime.fromisoformat(str(expires_str))
                             except (ValueError, TypeError):
                                 self._token_expires = datetime.now(tz=timezone.utc) + timedelta(hours=1)
                     else:
-                        self._token_expires = datetime.now(tz=timezone.utc) + timedelta(
-                            hours=1
-                        )
+                        self._token_expires = datetime.now(tz=timezone.utc) + timedelta(hours=1)
 
                     _LOGGER.debug("Token refreshed, expires at %s", self._token_expires)
 
@@ -177,9 +206,7 @@ class CoopAsyncClient:
                     raise
                 raise CoopAPIError(f"Failed to get token: {e}") from e
 
-    async def _api_request_public(
-        self, method: str, url: str, **kwargs: Any
-    ) -> Any:
+    async def _api_request_public(self, method: str, url: str, **kwargs: Any) -> Any:
         """Make a public request to the Coop API (no auth token required).
 
         Uses only subscription key header. For recipe endpoints and other public APIs.
@@ -198,9 +225,7 @@ class CoopAsyncClient:
         kwargs["headers"] = headers
 
         try:
-            async with self.session.request(
-                method, url, timeout=aiohttp.ClientTimeout(total=15), **kwargs
-            ) as resp:
+            async with self.session.request(method, url, timeout=aiohttp.ClientTimeout(total=15), **kwargs) as resp:
                 if resp.status == 401:
                     raise CoopAuthError("Authentication required for this endpoint")
                 if resp.status == 404:
@@ -214,9 +239,7 @@ class CoopAsyncClient:
         except aiohttp.ClientError as e:
             raise CoopConnectionError(f"Connection error: {e}") from e
 
-    async def _api_request(
-        self, method: str, url: str, **kwargs: Any
-    ) -> Any:
+    async def _api_request(self, method: str, url: str, **kwargs: Any) -> Any:
         """Make an authorized request to the Coop API.
 
         Requires valid session cookie for token authentication.
@@ -239,15 +262,11 @@ class CoopAsyncClient:
         kwargs["headers"] = headers
 
         try:
-            async with self.session.request(
-                method, url, timeout=aiohttp.ClientTimeout(total=15), **kwargs
-            ) as resp:
+            async with self.session.request(method, url, timeout=aiohttp.ClientTimeout(total=15), **kwargs) as resp:
                 if resp.status == 401:
                     await self._async_refresh_token()
                     headers["Authorization"] = f"Bearer {self._access_token}"
-                    async with self.session.request(
-                        method, url, timeout=aiohttp.ClientTimeout(total=15), **kwargs
-                    ) as retry_resp:
+                    async with self.session.request(method, url, timeout=aiohttp.ClientTimeout(total=15), **kwargs) as retry_resp:
                         return await self._parse_response(retry_resp)
 
                 return await self._parse_response(resp)
@@ -277,24 +296,107 @@ class CoopAsyncClient:
 
     async def get_loyalty_balance(self) -> LoyaltyBalance:
         """Fetch loyalty points balance."""
-        data = await self._api_request(
-            "GET", f"{API_BASE}/account/points/balance?api-version={API_V3}"
-        )
+        data = await self._api_request("GET", f"{API_BASE}/account/points/balance?api-version={API_V3}")
         return LoyaltyBalance.from_dict(data)
 
     async def get_loyalty_summary_yearly(self) -> LoyaltySummary:
         """Fetch yearly loyalty points summary."""
-        data = await self._api_request(
-            "GET", f"{API_BASE}/account/points/summary/yearly?api-version={API_V4}"
-        )
+        data = await self._api_request("GET", f"{API_BASE}/account/points/summary/yearly?api-version={API_V4}")
         return LoyaltySummary.from_dict(data)
 
     async def get_loyalty_timeline(self) -> LoyaltyTimeline:
         """Fetch monthly bonus timeline and loyalty ladder progress."""
-        data = await self._api_request(
-            "GET", f"{API_BASE}/account/points/timeline?api-version={API_V4}"
-        )
+        data = await self._api_request("GET", f"{API_BASE}/account/points/timeline?api-version={API_V4}")
         return LoyaltyTimeline.from_dict(data)
+
+    async def get_household(self) -> Household:
+        data = await self._api_request("GET", f"{API_BASE}/account/membership/household?api-version={API_V1}")
+        return Household.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_associations(self) -> Associations:
+        data = await self._api_request("GET", f"{API_BASE}/account/membership/associations?api-version={API_V1}")
+        return Associations.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_eligible_for_points(self) -> bool:
+        data = await self._api_request("GET", f"{API_BASE}/account/points/eligible?api-version={API_V1}")
+        return bool(data.get("eligibleForPoints")) if isinstance(data, dict) else False
+
+    async def get_points_matrix(self, levels: int = 5) -> PointsMatrix:
+        data = await self._api_request("GET", f"{API_BASE}/account/points/matrix?levels={levels}&api-version={API_V3}")
+        return PointsMatrix.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_expiring_points(self, year: int) -> list[ExpiringPoints]:
+        data = await self._api_request("GET", f"{API_BASE}/account/points/expiring/{year}?api-version={API_V1}")
+        return [ExpiringPoints.from_dict(x) for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+
+    async def get_monthly_earnings(self, year: int, month: int) -> MonthlyEarnings:
+        data = await self._api_request("GET", f"{API_BASE}/account/points/monthly-earnings/{year}/{month}?api-version={API_V4}")
+        return MonthlyEarnings.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_previous_summary(self) -> LoyaltySummaryPrevious:
+        data = await self._api_request("GET", f"{API_BASE}/account/points/summary/previous?api-version={API_V3}")
+        return LoyaltySummaryPrevious.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_timeline_summary(self) -> TimelineSummary:
+        data = await self._api_request("GET", f"{API_BASE}/account/points/timeline/summary?api-version={API_V4}")
+        return TimelineSummary.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_consumption(self) -> Consumption:
+        data = await self._api_request("GET", f"{API_BASE}/account/consumption?api-version={API_V1}")
+        return Consumption.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_consumption_peer(self) -> Consumption:
+        data = await self._api_request("GET", f"{API_BASE}/account/consumption/peer?api-version={API_V1}")
+        return Consumption.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_health_summary(self) -> HealthSummary:
+        data = await self._api_request("GET", f"{API_BASE}/account/healthsummary?api-version={API_V1}")
+        return HealthSummary.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_voucher_details(self, code: str) -> VoucherDetails:
+        data = await self._api_request("GET", f"{API_BASE}/account/voucher/details/{urllib.parse.quote(code, safe='')}")
+        return VoucherDetails.from_dict(data if isinstance(data, dict) else {})
+
+    async def _transactions(self, *, bonus: bool, from_date: str | None, to_date: str | None, year: int | None, month: int | None, filter_: str, page: int, size: int) -> Any:
+        version = API_V4 if bonus else API_V3
+        if to_date:
+            body: dict[str, Any] = {"from": from_date, "to": to_date, "page": page, "size": size, "filter": filter_}
+            url = f"{API_BASE}/account/points/transactions?api-version={version}"
+        else:
+            body = {"page": page, "size": size, "filter": filter_}
+            url = f"{API_BASE}/account/points/transactions/{year}/{month}?api-version={version}"
+        return await self._api_request("POST", url, json=body)
+
+    async def get_point_transactions(self, *, from_date: str | None = None, to_date: str | None = None, year: int | None = None, month: int | None = None, page: int = 0, size: int = 5) -> list[LoyaltyTransaction]:
+        data = await self._transactions(bonus=False, from_date=from_date, to_date=to_date, year=year, month=month, filter_="POINT_PURCHASE_HISTORY", page=page, size=size)
+        return [LoyaltyTransaction.from_dict(x) for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+
+    async def get_point_withdrawals(self, *, from_date: str | None = None, to_date: str | None = None, year: int | None = None, month: int | None = None, page: int = 0, size: int = 5) -> list[LoyaltyTransaction]:
+        data = await self._transactions(bonus=False, from_date=from_date, to_date=to_date, year=year, month=month, filter_="POINT_USAGES", page=page, size=size)
+        return [LoyaltyTransaction.from_dict(x) for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+
+    async def get_bonus_transactions(self, *, from_date: str | None = None, to_date: str | None = None, year: int | None = None, month: int | None = None, page: int = 0, size: int = 5) -> BonusTransactions:
+        # Live: bonus by-dates (POST /transactions v4) returns 404; month endpoint v4 works.
+        if to_date and not (year and month):
+            raise CoopAPIError("Bonus transactions by date range not available (404 live); use year/month")
+        data = await self._transactions(bonus=True, from_date=from_date, to_date=None, year=year, month=month, filter_="POINT_PURCHASE_HISTORY", page=page, size=size)
+        return BonusTransactions.from_dict(data if isinstance(data, dict) else {})
+
+    async def purchase_offer(self, offer_id: str | int, payload: dict[str, Any] | None = None) -> Any:
+        return await self._api_request("POST", f"{API_BASE}/account/voucher/purchase/{offer_id}", json=payload or {})
+
+    async def add_household_member(self, social_security_number: str) -> Any:
+        return await self._api_request("POST", f"{API_BASE}/account/membership/household?api-version={API_V1}", json={"socialSecurityNumber": social_security_number})
+
+    async def get_connected_cards(self) -> list[ConnectedCard]:
+        data = await self._api_request("GET", f"{API_BASE}/account/membership/connected-cards?api-version={API_V1}")
+        return [ConnectedCard.from_dict(x) for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+
+    async def add_connected_card(self, payload: dict[str, Any]) -> Any:
+        return await self._api_request("POST", f"{API_BASE}/account/membership/connected-cards?api-version={API_V1}", json=payload)
+
+    async def delete_connected_card(self, card_id: str | int) -> Any:
+        return await self._api_request("DELETE", f"{API_BASE}/account/membership/connected-cards/{card_id}?api-version={API_V1}")
 
     # --- Shopping Lists API ---
 
@@ -304,28 +406,19 @@ class CoopAsyncClient:
         if isinstance(data, list):
             return [ShoppingList.from_dict(item) for item in data if isinstance(item, dict)]
         elif isinstance(data, dict):
-            lists = (
-                data.get("shoppingLists")
-                or data.get("lists")
-                or data.get("items")
-                or []
-            )
+            lists = data.get("shoppingLists") or data.get("lists") or data.get("items") or []
             return [ShoppingList.from_dict(item) for item in lists if isinstance(item, dict)]
         return []
 
     async def create_shopping_list(self, name: str) -> ShoppingList:
         """Create a new empty shopping list."""
         encoded_name = urllib.parse.quote(name)
-        data = await self._api_request(
-            "POST", f"{SHOPPING_LIST_BASE}/{encoded_name}?api-version={API_V2}"
-        )
+        data = await self._api_request("POST", f"{SHOPPING_LIST_BASE}/{encoded_name}?api-version={API_V2}")
         return ShoppingList.from_dict(data)
 
     async def delete_shopping_list(self, shopping_list_id: str | int) -> dict[str, Any]:
         """Delete an entire shopping list."""
-        result = await self._api_request(
-            "DELETE", f"{SHOPPING_LIST_BASE}/{shopping_list_id}?api-version={API_V2}"
-        )
+        result = await self._api_request("DELETE", f"{SHOPPING_LIST_BASE}/{shopping_list_id}?api-version={API_V2}")
         return result if isinstance(result, dict) else {}
 
     async def execute_shopping_list_actions(self, actions: list[dict[str, Any]]) -> Any:
@@ -419,9 +512,7 @@ class CoopAsyncClient:
 
     # --- Personal Offers API ---
 
-    async def get_personal_offers(
-        self, store_ledger: str | int | None = None
-    ) -> list[PersonalOffer]:
+    async def get_personal_offers(self, store_ledger: str | int | None = None) -> list[PersonalOffer]:
         """Fetch targeted personal member offers."""
         params = [f"api-version={API_V2}", "channels=Coopse", "status=1", "status=3", "status=4"]
         if store_ledger is not None:
@@ -432,21 +523,12 @@ class CoopAsyncClient:
         if isinstance(data, list):
             offers = data
         elif isinstance(data, dict):
-            offers = (
-                data.get("offerPropositions")
-                or data.get("offers")
-                or data.get("personalOffers")
-                or data.get("items")
-                or []
-            )
+            offers = data.get("offerPropositions") or data.get("offers") or data.get("personalOffers") or data.get("items") or []
         return [PersonalOffer.from_dict(o) for o in offers if isinstance(o, dict)]
 
     async def activate_offer(self, identifier: str) -> dict[str, Any]:
         """Activate a personal offer by its identifier."""
-        url = (
-            f"{PERSONAL_OFFERS_BASE}/offers/activate/{identifier}"
-            f"?api-version={API_V2}&channels=Coopse"
-        )
+        url = f"{PERSONAL_OFFERS_BASE}/offers/activate/{identifier}?api-version={API_V2}&channels=Coopse"
         return await self._api_request("GET", url)  # type: ignore[no-any-return]
 
     def _build_offer_product(self, offer: PersonalOffer) -> dict[str, Any]:
@@ -498,60 +580,76 @@ class CoopAsyncClient:
 
         Requires authentication (session cookie).
         """
-        data = await self._api_request(
-            "GET", f"{STORE_BASE}/favorite-stores/me?api-version={API_V1}"
-        )
+        data = await self._api_request("GET", f"{STORE_BASE}/favorite-stores/me?api-version={API_V1}")
         stores = []
         if isinstance(data, list):
             stores = data
         elif isinstance(data, dict):
-            stores = (
-                data.get("stores")
-                or data.get("favoriteStores")
-                or []
-            )
+            stores = data.get("stores") or data.get("favoriteStores") or []
         return [Store.from_dict(s) for s in stores if isinstance(s, dict)]
 
-    async def get_stores_by_coordinates(
-        self, latitude: float, longitude: float
-    ) -> list[Store]:
-        """Find nearby stores based on geographical coordinates.
+    async def get_stores_by_coordinates(self, latitude: float, longitude: float, *, limit: int | None = None) -> list[Store]:
+        """Find nearby stores via /stores/map (old lat/lon query returns 404)."""
+        import math
 
-        Public endpoint - does not require session cookie.
-        """
         data = await self._api_request_public(
             "GET",
-            f"{STORE_BASE}/stores?latitude={latitude}&longitude={longitude}&api-version={API_V3}",
+            f"{STORE_BASE}/stores/map?conceptIds=12,6,95&invertFilter=true&api-version={API_V2}",
         )
+        rows = data if isinstance(data, list) else (data.get("stores") or []) if isinstance(data, dict) else []
         stores = []
-        if isinstance(data, list):
-            stores = data
-        elif isinstance(data, dict):
-            stores = data.get("stores") or data.get("items") or []
-        return [Store.from_dict(s) for s in stores if isinstance(s, dict)]
+        for s in rows:
+            if not isinstance(s, dict):
+                continue
+            st = Store.from_dict(s)
+            if st.latitude or st.longitude:
+                dlat, dlon = math.radians(st.latitude - latitude), math.radians(st.longitude - longitude)
+                a = math.sin(dlat / 2) ** 2 + math.cos(math.radians(latitude)) * math.cos(math.radians(st.latitude)) * math.sin(dlon / 2) ** 2
+                st.distance_km = 6371 * 2 * math.asin(min(1.0, math.sqrt(a)))
+            stores.append(st)
+        stores.sort(key=lambda x: x.distance_km if x.distance_km is not None else float("inf"))
+        return stores[:limit] if limit else stores
 
-    async def get_store_info(self, ledger_account_number: str | int) -> StoreInfo:
-        """Fetch comprehensive store info, services and opening hours.
+    async def get_stores_by_ids(self, store_ids: list[str | int]) -> list[Store]:
+        if not store_ids:
+            return []
+        ids = ",".join(str(i) for i in store_ids)
+        data = await self._api_request_public("GET", f"{STORE_BASE}/stores?storeIds={ids}&api-version={API_V1}")
+        rows = data if isinstance(data, list) else data.get("stores") or [] if isinstance(data, dict) else []
+        return [Store.from_dict(s) for s in rows if isinstance(s, dict)]
 
-        Public endpoint - does not require session cookie.
-        """
-        data = await self._api_request_public(
-            "GET", f"{STORE_BASE}/stores/{ledger_account_number}?api-version={API_V3}"
-        )
+    async def add_favorite_store(self, ledger_id: str | int) -> Any:
+        return await self._api_request("POST", f"{STORE_BASE}/favorite-stores/{ledger_id}?api-version={API_V1}")
+
+    async def remove_favorite_store(self, ledger_id: str | int) -> Any:
+        return await self._api_request("DELETE", f"{STORE_BASE}/favorite-stores/{ledger_id}?api-version={API_V1}")
+
+    async def get_store_sub_pages(self, ledger_id: str | int) -> list[StoreSubPage]:
+        data = await self._api_request_public("GET", f"{STORE_BASE}/sub-pages/{ledger_id}?api-version={API_V5}")
+        rows = data if isinstance(data, list) else (data.get("subPages") or data.get("items") or []) if isinstance(data, dict) else []
+        return [StoreSubPage.from_dict(s) for s in rows if isinstance(s, dict)]
+
+    async def get_store_campaign_page(self, name: str) -> CampaignPage | None:
+        try:
+            data = await self._api_request_public("GET", f"{STORE_BASE}/campaign-pages/{urllib.parse.quote(name, safe='')}?api-version={API_V6}")
+        except CoopNotFoundError:
+            return None
+        return CampaignPage.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_store_info(self, ledger_account_number: str | int, *, include_flyers: bool = False) -> StoreInfo:
+        version = API_V7 if include_flyers else API_V3
+        suffix = "&includeFlyers=true" if include_flyers else ""
+        data = await self._api_request_public("GET", f"{STORE_BASE}/stores/{ledger_account_number}?api-version={version}{suffix}")
         return StoreInfo.from_dict(data)
 
-    async def get_sorting_groups(
-        self, store_ledger_account_number: str | int
-    ) -> list[dict[str, Any]]:
+    async def get_sorting_groups(self, store_ledger_account_number: str | int) -> list[dict[str, Any]]:
         """Fetch campaigns, sorting groups and product deals for a store."""
         url = f"{OFFERS_BASE}/sorting-groups/{store_ledger_account_number}?grouped=true&api-version={API_V3}&clustered=true"
         return await self._api_request("GET", url)  # type: ignore[no-any-return]
 
     # --- Recipe Search API (public endpoints, no auth required) ---
 
-    async def search_recipes(
-        self, query: str = "", categories: list[str] | None = None
-    ) -> RecipeSearchResult:
+    async def search_recipes(self, query: str = "", categories: list[str] | None = None) -> RecipeSearchResult:
         """Search recipes with optional text query and category filters.
 
         Public endpoint - does not require session cookie.
@@ -563,9 +661,7 @@ class CoopAsyncClient:
                 "active_consent_accepted": True,
                 "dyid_server": None,
             },
-            "resultsOptions": {
-                "facets": [{"attributeName": "categories", "type": "distinct"}]
-            },
+            "resultsOptions": {"facets": [{"attributeName": "categories", "type": "distinct"}]},
         }
         if query:
             payload["query"] = query
@@ -644,9 +740,232 @@ class CoopAsyncClient:
 
     # --- Purchase History ---
 
-    async def get_purchase_history(
-        self, year: int | None = None, month: int | None = None
-    ) -> PurchaseHistory:
+    # --- Profile API ---
+
+    async def get_profile(self) -> UserProfile | None:
+        try:
+            data = await self._api_request("GET", f"{PROFILE_BASE}/v1/profile?api-version={API_V1}")
+        except Exception:
+            return None
+        return UserProfile.from_dict(data if isinstance(data, dict) else {})
+
+    async def create_default_profile(self) -> UserProfile:
+        data = await self._api_request("POST", f"{PROFILE_BASE}/v1/profile?api-version={API_V1}")
+        return UserProfile.from_dict(data if isinstance(data, dict) else {})
+
+    async def update_profile(self, payload: dict[str, Any]) -> UserProfile:
+        data = await self._api_request("PATCH", f"{PROFILE_BASE}/v1/profile?api-version={API_V1}", json=payload)
+        return UserProfile.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_favorite_products(self) -> list[FavoriteProduct]:
+        data = await self._api_request("GET", f"{PROFILE_BASE}/v1/profile/favorite-products?api-version={API_V1}")
+        rows = data if isinstance(data, list) else []
+        return [FavoriteProduct.from_dict(x) for x in rows if isinstance(x, (dict, str, int))]
+
+    async def add_favorite_product(self, product_id: str | int) -> Any:
+        return await self._api_request("PATCH", f"{PROFILE_BASE}/v1/profile/favorite-products?api-version={API_V1}", json={"productId": product_id})
+
+    async def remove_favorite_product(self, product_id: str | int) -> Any:
+        return await self._api_request("DELETE", f"{PROFILE_BASE}/v1/profile/favorite-products/{product_id}?api-version={API_V1}")
+
+    async def get_current_user(self) -> CurrentUser:
+        data = await self._api_request("GET", f"{PROFILE_BASE}/userprofile/currentUser?api-version={API_V1}")
+        return CurrentUser.from_dict(data if isinstance(data, dict) else {})
+
+    # --- Smart Shopping List (external, v3) ---
+
+    async def get_smart_shopping_lists(self) -> SmartShoppingListData:
+        data = await self._api_request("GET", f"{SMART_SHOPPING_LIST_BASE}?api-version={API_V3}")
+        return SmartShoppingListData.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_suggested_list(self) -> SuggestedList:
+        data = await self._api_request("GET", f"{SMART_SHOPPING_LIST_BASE}/suggested-list?api-version={API_V3}")
+        return SuggestedList.from_dict(data if isinstance(data, dict) else {})
+
+    async def save_suggested_list(self, name: str, products: list[dict[str, Any]]) -> Any:
+        return await self._api_request("POST", f"{SMART_SHOPPING_LIST_BASE}/suggested-list?api-version={API_V3}", json={"name": name, "products": products})
+
+    async def search_ingredients(self, name: str) -> list[IngredientSuggestion]:
+        data = await self._api_request("GET", f"{SMART_SHOPPING_LIST_BASE}/ingredients/{urllib.parse.quote(name, safe='')}?api-version={API_V3}")
+        return [IngredientSuggestion.from_dict(x) for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+
+    async def get_grouped_recommendations(self, amount: int = 150) -> GroupedRecommendations:
+        data = await self._api_request("GET", f"{SMART_SHOPPING_LIST_BASE}/recommendations/grouped?amount={amount}&api-version={API_V3}")
+        return GroupedRecommendations.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_smart_shopping_list(self, list_id: str | int) -> Any:
+        return await self._api_request("GET", f"{SMART_SHOPPING_LIST_BASE}/{urllib.parse.quote(str(list_id), safe='')}?api-version={API_V3}")
+
+    async def rename_smart_shopping_list(self, list_id: str | int, name: str) -> Any:
+        return await self._api_request("PUT", f"{SMART_SHOPPING_LIST_BASE}/{urllib.parse.quote(str(list_id), safe='')}/{urllib.parse.quote(name, safe='')}/?api-version={API_V3}")
+
+    async def add_recipe_to_smart_list(self, list_id: str | int, recipe_id: str | int, ingredients: Any = None) -> Any:
+        return await self._api_request("POST", f"{SMART_SHOPPING_LIST_BASE}/{list_id}/recipe/{recipe_id}?api-version={API_V3}", json=ingredients)
+
+    async def remove_recipe_from_smart_list(self, list_id: str | int, recipe_id: str | int) -> Any:
+        return await self._api_request("DELETE", f"{SMART_SHOPPING_LIST_BASE}/{list_id}/recipe/{recipe_id}?api-version={API_V3}")
+
+    # --- Personalization search (public) ---
+
+    def _pers_params(self, store_id: str | int | None = None, customer_groups: Any = None, device: str | None = None, quick_search: bool = False, **kw: Any) -> dict[str, Any]:
+        p: dict[str, Any] = {"api-version": API_V2}
+        if store_id:
+            # Live API requires `store`, not `storeId` (storeId -> 404).
+            p["store"] = store_id
+        if customer_groups:
+            p["customerGroups"] = ",".join(str(x) for x in customer_groups) if isinstance(customer_groups, (list, tuple)) else customer_groups
+        if device:
+            p["device"] = device
+        if quick_search:
+            p["quickSearch"] = "true"
+        p.update(kw)
+        return p
+
+    async def search_products_loop(self, query: str, *, store_id: str | int | None = None, page: int = 0, take: int = 20, quick_search: bool = False, search_service: str | None = None, **kw: Any) -> SearchResultsPage:
+        body = {"query": query, "resultsOptions": {"skip": page * take, "take": take, **kw}, "relatedResultsOptions": {"skip": 0, "take": 16}}
+        data = await self._api_request_public(
+            "POST",
+            f"{PERSONALIZATION_BASE}/search/products",
+            params=self._pers_params(store_id, quick_search=quick_search, **({"searchService": search_service} if search_service else {})),
+            json=body,
+        )
+        return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
+
+    async def search_stores_loop(self, query: str, *, take: int = 4) -> SearchResultsPage:
+        body = {"session": {}, "user": {"active_consent_accepted": True}, "query": query, "resultsOptions": {"skip": 0, "take": take}}
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/stores?api-version={API_V2}", json=body)
+        return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
+
+    async def search_entities(self, query: str, *, take: int = 20, page: int = 0, **kw: Any) -> SearchResultsPage:
+        body = {"query": query, "resultsOptions": {"skip": page * take, "take": take, **kw}}
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/entities?api-version={API_V2}", json=body)
+        return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
+
+    async def search_entities_by_attribute(self, body: dict[str, Any], *, store_id: str | int | None = None) -> SearchResultsPage:
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/entities/by-attribute", params=self._pers_params(store_id), json=body)
+        return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
+
+    async def search_entities_by_id(self, ids: list[str | int], *, store_id: str | int | None = None, customer_groups: Any = None, device: str | None = None) -> list[SearchEntity]:
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/entities/by-id", params=self._pers_params(store_id, customer_groups, device), json=list(ids))
+        r = data.get("results") if isinstance(data, dict) else None
+        items = (r or {}).get("items") or [] if isinstance(r, dict) else []
+        return [SearchEntity.from_dict(x) for x in items if isinstance(x, dict)]
+
+    async def search_pointshop_by_id(self, ids: list[str | int]) -> list[SearchEntity]:
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/pointshops/by-id", json=list(ids))
+        items = ((data.get("results") or {}).get("items") or []) if isinstance(data, dict) else []
+        return [SearchEntity.from_dict(x) for x in items if isinstance(x, dict) and x.get("type") in ("PartneroffersEntity", "PointshopEntity")]
+
+    async def search_pointshop(self, query: str = "", *, take: int = 20, page: int = 0) -> SearchResultsPage:
+        body = {"query": query, "resultsOptions": {"skip": page * take, "take": take}}
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/pointshop?api-version={API_V2}&channel=Coopse", json=body)
+        return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
+
+    async def autocomplete(self, query: str, *, take: int = 5) -> AutocompleteResult:
+        body = {"session": {}, "user": {"active_consent_accepted": True}, "query": query, "resultsOptions": {"skip": 0, "take": take}}
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/auto-complete?api-version={API_V2}", json=body)
+        return AutocompleteResult.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_related_products(self, product_id: str | int, *, take: int = 10, store_id: str | int | None = None) -> RecommendationResult:
+        body = {"entity": {"id": str(product_id), "type": "Product"}, "resultsOptions": {"skip": 0, "take": take}}
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/entities/related", params=self._pers_params(store_id), json=body)
+        return RecommendationResult.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_related_products_multiple(self, product_ids: list[str | int], *, take: int = 10, store_id: str | int | None = None) -> RecommendationResult:
+        body = [{"entity": {"id": str(i), "type": "Product"}, "resultsOptions": {"skip": 0, "take": take}} for i in product_ids]
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/products/multiple/related", params=self._pers_params(store_id), json=body)
+        return RecommendationResult.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_product_promotions(self, body: dict[str, Any], *, store_id: str | int | None = None) -> SearchResultsPage:
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/products/promotions", params=self._pers_params(store_id), json=body)
+        return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_popular_recommendations(self, *, store_id: str | int | None = None, take: int = 20, **kw: Any) -> RecommendationResult:
+        body = {"entityType": ["Product"], **kw, "resultsOptions": {"skip": 0, "take": take}}
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/recommend/popular", params=self._pers_params(store_id), json=body)
+        return RecommendationResult.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_basket_recommendations(self, body: dict[str, Any], *, store_id: str | int | None = None) -> RecommendationResult:
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/recommend/basket", params=self._pers_params(store_id), json=body)
+        return RecommendationResult.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_complementary_recommendations(self, body: dict[str, Any], *, store_id: str | int | None = None, customer_groups: Any = None, device: str | None = None) -> RecommendationResult:
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/recommend/complementary", params=self._pers_params(store_id, customer_groups, device), json=body)
+        return RecommendationResult.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_recent_recommendations(self, *, behavior_type: str | None = None, page: int = 0, take: int = 20, store_id: str | int | None = None, **kw: Any) -> RecommendationResult:
+        body: dict[str, Any] = {"entityType": ["Product"], "forUserId": "(CurrentUser)", "resultsOptions": {"skip": page * take, "take": take, **kw}}
+        if behavior_type:
+            body["behaviorType"] = behavior_type
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/recommend/recent", params=self._pers_params(store_id, quick_search=True), json=body)
+        return RecommendationResult.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_recent_recipe_recommendations(self, *, take: int = 20, page: int = 0, behavior_type: str | None = None) -> RecommendationResult:
+        body: dict[str, Any] = {"behaviorType": behavior_type, "resultsOptions": {"skip": page * take, "take": take}}
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/recommend/recipes/recent", json=body)
+        return RecommendationResult.from_dict(data if isinstance(data, dict) else {})
+
+    # --- Article sustainability (public) ---
+
+    async def get_article_sustainability(self, article_id: str | int) -> ArticleSustainability:
+        data = await self._api_request_public("GET", f"{ARTICLE_BASE}/search/articles/sustainability/{article_id}?api-version={API_V1}")
+        return ArticleSustainability.from_dict(data if isinstance(data, dict) else {}, str(article_id))
+
+    # --- Recipe extras ---
+
+    async def get_recipe_rating(self, recipe_id: str | int) -> RecipeRating:
+        data = await self._api_request_public("GET", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/rating?api-version={API_V1}")
+        return RecipeRating.from_dict(data if isinstance(data, dict) else {})
+
+    async def get_my_recipe_rating(self, recipe_id: str | int) -> RecipeRating:
+        data = await self._api_request("GET", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/rating/me?api-version={API_V1}")
+        return RecipeRating.from_dict(data if isinstance(data, dict) else {})
+
+    async def rate_recipe(self, recipe_id: str | int, rating: int) -> Any:
+        return await self._api_request("POST", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/rating?api-version={API_V1}", json={"rating": rating})
+
+    async def get_recipe_comments(self, recipe_id: str | int) -> list[RecipeComment]:
+        data = await self._api_request_public("GET", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/comments?api-version={API_V1}")
+        rows = data if isinstance(data, list) else (data.get("comments") or []) if isinstance(data, dict) else []
+        return [RecipeComment.from_dict(x) for x in rows if isinstance(x, dict)]
+
+    async def save_recipe_comment(self, recipe_external_id: str | int, author_name: str, comment: str) -> Any:
+        return await self._api_request("POST", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_external_id}/comment?api-version={API_V1}", json={"name": author_name, "comment": comment})
+
+    async def get_favorite_recipes(self) -> list[RecipeDetail]:
+        data = await self._api_request("GET", f"{RECIPE_DETAIL_BASE}/favorites/me?api-version={API_V1}")
+        rows = data if isinstance(data, list) else (data.get("recipes") or data.get("items") or []) if isinstance(data, dict) else []
+        return [RecipeDetail.from_dict(x) for x in rows if isinstance(x, dict)]
+
+    async def save_favorite_recipe(self, recipe_id: str | int) -> bool:
+        data = await self._api_request("POST", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/favorite?api-version={API_V1}")
+        return bool(data.get("addFavoriteRecipeResult") or data.get("addFavoriteRecipeResul")) if isinstance(data, dict) else False
+
+    async def remove_favorite_recipe(self, recipe_id: str | int) -> bool:
+        data = await self._api_request("DELETE", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/favorite?api-version={API_V1}")
+        return bool(data.get("removeFavoriteRecipeResult") or data.get("removeFavoriteRecipeResul")) if isinstance(data, dict) else False
+
+    async def get_recipe_categories(self) -> Any:
+        return await self._api_request_public("GET", f"{RECIPE_DETAIL_BASE}/categories?api-version={API_V1}")
+
+    async def get_recipe_categories_by_id(self, recipe_id: str | int) -> Any:
+        return await self._api_request_public("GET", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/categories?api-version={API_V1}")
+
+    async def get_product_substitutes(self, store_id: str | int, product_substitute_id: str | int) -> Any:
+        return await self._api_request("GET", f"{RECIPE_DETAIL_BASE}/recipes/product/substitutes?storeId={store_id}&product_substitute_id={product_substitute_id}&api-version={API_V1}")
+
+    async def search_recipes_by_ean(self, eans: Any) -> Any:
+        return await self._api_request("POST", f"{RECIPE_DETAIL_BASE}/northfork/search/ean?api-version={API_V1}", json=eans)
+
+    async def clear_rating_cache(self, page_url: str, recipe_id: str | int, rating: int) -> Any:
+        """Clear www-origin recipe rating cache (PUT /api/userprofile/clearratingcache/)."""
+        data = await self._api_request("PUT", "https://www.coop.se/api/userprofile/clearratingcache/", json={"recipeId": recipe_id, "rating": rating, "url": page_url})
+        return data
+
+    async def clear_favorite_stores_cache(self) -> Any:
+        return await self._api_request("PUT", "https://www.coop.se/api/userprofile/store/clearuserfavoritestorescache")
+
+    async def get_purchase_history(self, year: int | None = None, month: int | None = None) -> PurchaseHistory:
         """Fetch monthly purchase and points history."""
         now = datetime.now(timezone.utc)
         target_year = year or now.year
