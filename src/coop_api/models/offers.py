@@ -14,6 +14,9 @@ class PersonalOffer:
     status: int | str | None = None
     offer_data: dict[str, Any] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict)
+    # offerType in POST /{listId}/offer/{offerType}:{offerId}; personal offers
+    # use "GKE" (store campaign deals use "DKE", see Deal).
+    offer_type: str = "GKE"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "PersonalOffer":
@@ -30,6 +33,9 @@ class PersonalOffer:
             status=data.get("status"),
             offer_data=offer_obj if isinstance(offer_obj, dict) else {},
             raw=data,
+            offer_type=str(
+                data.get("offerType") or offer_obj.get("offerType") or "GKE"
+            ),
         )
 
     @property
@@ -59,6 +65,9 @@ class Deal:
     external_id: str = ""
     campaign_id: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
+    # Store deals come from the dke/offers API domain; their shopping-list
+    # offerType is "DKE" (personal offers use "GKE").
+    offer_type: str = "DKE"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Deal":
@@ -103,6 +112,7 @@ class Deal:
             external_id=str(data.get("externalId") or content.get("externalId") or ""),
             campaign_id=str(data.get("campaignId") or data.get("id") or ""),
             raw=data,
+            offer_type=str(data.get("offerType") or content.get("offerType") or "DKE"),
         )
 
     @property

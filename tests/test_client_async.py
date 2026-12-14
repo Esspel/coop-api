@@ -329,6 +329,69 @@ class TestSubscriptionKeySelection:
         assert client._get_sub_key_for_url(url) == "custom-sub-key"
 
 
+class TestOfferProductBuilding:
+    """Offer -> REST POST /{listId}/offer/{offerType}:{offerId} (no body)."""
+
+    @pytest.fixture
+    def client(self, mock_session):
+        c = CoopAsyncClient(
+            session=mock_session,
+            session_cookie="test-cookie",
+            subscription_key=DEFAULT_SUB_KEY,
+        )
+        c._access_token = "test-access-token"
+        c._token_expires = datetime.max.replace(tzinfo=UTC)
+        return c
+
+    @pytest.mark.asyncio
+    async def test_personal_offer_uses_gke(self, client, mock_session):
+        from coop_api import PersonalOffer
+
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={}))
+        offer = PersonalOffer.from_dict(
+            {
+                "identifier": "01a2584fbd2267fe5855f55a8d2c992e",
+                "status": 1,
+                "offer": {"identifier": "01a2584fbd2267fe5855f55a8d2c992e", "name": "Billigare mjölk"},
+            }
+        )
+        await client.add_offer_to_shopping_list("3114703", offer)
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        assert "/3114703/offer/GKE:01a2584fbd2267fe5855f55a8d2c992e" in url
+        assert "api-version=v3" in url
+        assert "json" not in kwargs
+
+    @pytest.mark.asyncio
+    async def test_store_deal_uses_dke_and_campaign_id(self, client, mock_session):
+        from coop_api import Deal
+
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={}))
+        deal = Deal.from_dict(
+            {
+                "id": "1452-47032-1136639",
+                "campaignId": "1452-47032-1136639",
+                "heading": "Arla Mjölk 1L",
+                "content": {"title": "Arla Mjölk 1L", "brand": "Arla"},
+            }
+        )
+        await client.add_deal_to_shopping_list("3114703", deal)
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        assert "/3114703/offer/DKE:1452-47032-1136639" in url
+        assert "api-version=v3" in url
+        assert "json" not in kwargs
+
+    @pytest.mark.asyncio
+    async def test_remove_offer_uses_delete(self, client, mock_session):
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={}))
+        await client.remove_offer_from_shopping_list("3114703", "1452-47032-1136639")
+        args, kwargs = mock_session.request.call_args
+        assert args[0] == "DELETE"
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        assert "/3114703/offer/1452-47032-1136639" in url
+
+
 class TestCoopAsyncClientLifecycle:
     """Tests for client lifecycle management."""
 

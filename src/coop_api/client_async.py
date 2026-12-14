@@ -47,6 +47,7 @@ from .models import (
     ConnectedCard,
     Consumption,
     CurrentUser,
+    Deal,
     ExpiringPoints,
     FavoriteProduct,
     GlobalSearchRequestBody,
@@ -531,47 +532,52 @@ class CoopAsyncClient:
         url = f"{PERSONAL_OFFERS_BASE}/offers/activate/{identifier}?api-version={API_V2}&channels=Coopse"
         return await self._api_request("GET", url)  # type: ignore[no-any-return]
 
-    def _build_offer_product(self, offer: PersonalOffer) -> dict[str, Any]:
-        """Build a shopping list product row for an offer."""
-        offer_data = offer.offer_data
-        identifier = offer.identifier
-        offer_obj: dict[str, Any] = {}
-        if isinstance(offer_data, dict):
-            offer_obj = {
-                k: v
-                for k, v in offer_data.items()
-                if k
-                in (
-                    "AppDisplay",
-                    "Display",
-                    "ValidityStart",
-                    "ValidityEnd",
-                    "name",
-                    "title",
-                )
-            }
-        product: dict[str, Any] = {"offerIdentifier": str(identifier) if identifier else None}
-        if identifier:
-            product["offerType"] = "GKE"
-            if offer_obj:
-                product["offerObject"] = offer_obj
-        return product
+    def _offer_ref(self, offer: PersonalOffer | Deal) -> tuple[str, str]:
+        """Return (offer_type, identifier) for the shopping-list offer endpoint.
+
+        Mirrors coop.se web: POST /{listId}/offer/{offerType}:{offerId} with no
+        body; the server resolves the offer object itself. The legacy proxy
+        /execute shape silently drops offerIdentifier/offerType (verified live).
+        """
+        if isinstance(offer, Deal):
+            return offer.offer_type or "DKE", str(offer.campaign_id or offer.id)
+        return getattr(offer, "offer_type", None) or "GKE", str(offer.identifier)
 
     async def add_offer_to_shopping_list(
         self,
         shopping_list_id: str | int,
-        offer: PersonalOffer,
+        offer: PersonalOffer | Deal,
     ) -> Any:
-        """Add an offer to a shopping list as a product row."""
-        product = self._build_offer_product(offer)
-        if product.get("offerIdentifier") is None:
+        """Add an offer (personal offer or store deal) to a shopping list."""
+        offer_type, identifier = self._offer_ref(offer)
+        if not identifier:
             raise CoopAPIError("Offer has no identifier")
-        action = {
-            "actionType": 0,
-            "shoppingListID": str(shopping_list_id),
-            "Products": [product],
-        }
-        return await self.execute_shopping_list_actions([action])
+        seg = urllib.parse.quote(f"{offer_type}:{identifier}", safe=":")
+        url = (
+            f"{SMART_SHOPPING_LIST_BASE}/{urllib.parse.quote(str(shopping_list_id), safe='')}"
+            f"/offer/{seg}?api-version={API_V3}"
+        )
+        return await self._api_request("POST", url)
+
+    async def add_deal_to_shopping_list(
+        self,
+        shopping_list_id: str | int,
+        deal: Deal,
+    ) -> Any:
+        """Add a store campaign deal to a shopping list as an offer product."""
+        return await self.add_offer_to_shopping_list(shopping_list_id, deal)
+
+    async def remove_offer_from_shopping_list(
+        self,
+        shopping_list_id: str | int,
+        offer_identifier: str,
+    ) -> Any:
+        """Remove an offer from a shopping list (web: DELETE /{listId}/offer/{offerId})."""
+        url = (
+            f"{SMART_SHOPPING_LIST_BASE}/{urllib.parse.quote(str(shopping_list_id), safe='')}"
+            f"/offer/{urllib.parse.quote(str(offer_identifier), safe='')}?api-version={API_V3}"
+        )
+        return await self._api_request("DELETE", url)
 
     # --- Store & Deals API ---
 

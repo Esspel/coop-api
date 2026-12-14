@@ -127,6 +127,7 @@ def parse_store_deals(raw_data: Any) -> list[Deal]:
             external_id=str(obj.get("externalId") or content.get("externalId") or ""),
             campaign_id=str(obj.get("campaignId") or obj.get("id") or ""),
             raw=obj,
+            offer_type=str(obj.get("offerType") or content.get("offerType") or "DKE"),
         )
 
     for g in groups:
