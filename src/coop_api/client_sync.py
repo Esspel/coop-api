@@ -306,7 +306,8 @@ class CoopSyncClient:
         return self._get_public(f"{STORE_BASE}/stores/{ledger}?api-version={API_V1}", store_key=True)  # type: ignore[no-any-return]
 
     def search_products_loop(self, query: str, *, store_id: str | int | None = None, page: int = 0, take: int = 20, quick_search: bool = False) -> SearchResultsPage:
-        params = f"?api-version={API_V2}" + (f"&store={store_id}" if store_id else "") + ("&quickSearch=true" if quick_search else "")
+        # No store -> upstream 404 (live); default online store. `direct`, not `quickSearch`.
+        params = f"?api-version={API_V2}&store={store_id or '253000'}" + ("&direct=true" if quick_search else "")
         data = self._post_public(f"{PERSONALIZATION_BASE}/search/products{params}", {"query": query, "resultsOptions": {"skip": page * take, "take": take}, "relatedResultsOptions": {"skip": 0, "take": 16}})
         return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
 
@@ -322,7 +323,7 @@ class CoopSyncClient:
         return AutocompleteResult.from_dict(data if isinstance(data, dict) else {})
 
     def search_entities_by_id(self, ids: list[str | int], *, store_id: str | int | None = None) -> list[SearchEntity]:
-        params = f"?api-version={API_V2}" + (f"&store={store_id}" if store_id else "")
+        params = f"?api-version={API_V2}&store={store_id or '253000'}"
         data = self._post_public(f"{PERSONALIZATION_BASE}/search/entities/by-id{params}", list(ids))
         r = data.get("results") if isinstance(data, dict) else None
         items = (r or {}).get("items") or [] if isinstance(r, dict) else []

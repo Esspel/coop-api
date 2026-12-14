@@ -621,10 +621,18 @@ class CoopAsyncClient:
     async def get_stores_by_ids(self, store_ids: list[str | int]) -> list[Store]:
         if not store_ids:
             return []
-        ids = ",".join(str(i) for i in store_ids)
-        data = await self._api_request_public("GET", f"{STORE_BASE}/stores?storeIds={ids}&api-version={API_V1}")
-        rows = data if isinstance(data, list) else data.get("stores") or [] if isinstance(data, dict) else []
-        return [Store.from_dict(s) for s in rows if isinstance(s, dict)]
+        # Live: storeIds expects internal store ids (517); 6-digit ledgers
+        # (182300) belong in ledgerAccountNumbers or silently return [].
+        ledgers = [str(i) for i in store_ids if str(i).isdigit() and len(str(i)) == 6]
+        internal = [str(i) for i in store_ids if not (str(i).isdigit() and len(str(i)) == 6)]
+        rows: list[dict[str, Any]] = []
+        for param, values in (("ledgerAccountNumbers", ledgers), ("storeIds", internal)):
+            if not values:
+                continue
+            data = await self._api_request_public("GET", f"{STORE_BASE}/stores?{param}={','.join(values)}&api-version={API_V1}")
+            part = data if isinstance(data, list) else data.get("stores") or [] if isinstance(data, dict) else []
+            rows.extend(s for s in part if isinstance(s, dict))
+        return [Store.from_dict(s) for s in rows]
 
     async def add_favorite_store(self, ledger_id: str | int) -> Any:
         return await self._api_request("POST", f"{STORE_BASE}/favorite-stores/{ledger_id}?api-version={API_V1}")
@@ -777,7 +785,14 @@ class CoopAsyncClient:
         return await self._api_request("DELETE", f"{PROFILE_BASE}/v1/profile/favorite-products/{product_id}?api-version={API_V1}")
 
     async def get_current_user(self) -> CurrentUser:
-        data = await self._api_request("GET", f"{PROFILE_BASE}/userprofile/currentUser?api-version={API_V1}")
+        """Dead upstream route (404 live); www-coop profile carries the user.
+
+        Live probed 2026-12-14: PROFILE_BASE/userprofile/currentUser = 404
+        both versions. www /api/userprofile/currentuser: 204 unauthenticated;
+        with the session cookie -> 200 {email, firstName, id, lastName,
+        medmeraId} (verified with the user's real cookie).
+        """
+        data = await self._api_request("GET", "https://www.coop.se/api/userprofile/currentuser")
         return CurrentUser.from_dict(data if isinstance(data, dict) else {})
 
     # --- Smart Shopping List (external, v3) ---
@@ -817,9 +832,10 @@ class CoopAsyncClient:
 
     def _pers_params(self, store_id: str | int | None = None, customer_groups: Any = None, device: str | None = None, quick_search: bool = False, **kw: Any) -> dict[str, Any]:
         p: dict[str, Any] = {"api-version": API_V2}
-        if store_id:
-            # Live API requires `store`, not `storeId` (storeId -> 404).
-            p["store"] = store_id
+        # Live API requires `store`, not `storeId` (storeId -> 404), and 404/400s
+        # without it; default to the online store 253000. Non-online ledgers
+        # (e.g. 182300) legally return 200/count=0 — prices are online-scoped.
+        p["store"] = store_id or "253000"
         if customer_groups:
             p["customerGroups"] = ",".join(str(x) for x in customer_groups) if isinstance(customer_groups, (list, tuple)) else customer_groups
         if device:
@@ -884,7 +900,19 @@ class CoopAsyncClient:
     async def get_related_products_multiple(self, product_ids: list[str | int], *, take: int = 10, store_id: str | int | None = None) -> RecommendationResult:
         body = [{"entity": {"id": str(i), "type": "Product"}, "resultsOptions": {"skip": 0, "take": take}} for i in product_ids]
         data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/products/multiple/related", params=self._pers_params(store_id), json=body)
-        return RecommendationResult.from_dict(data if isinstance(data, dict) else {})
+        # Live shape: [{productId: {count, items}}] — a list keyed by product id.
+        items: list[dict[str, Any]] = []
+        if isinstance(data, list):
+            for el in data:
+                if isinstance(el, dict):
+                    for inner in el.values():
+                        if isinstance(inner, dict):
+                            items.extend(x for x in inner.get("items") or [] if isinstance(x, dict))
+        elif isinstance(data, dict):
+            r = data.get("results") if isinstance(data.get("results"), dict) else data
+            items = [x for x in r.get("items") or [] if isinstance(x, dict)] if isinstance(r, dict) else []
+        raw: dict[str, Any] = data if isinstance(data, dict) else ({"results": data} if isinstance(data, list) else {})
+        return RecommendationResult(items=[SearchEntity.from_dict(x) for x in items], raw=raw)
 
     async def get_product_promotions(self, body: dict[str, Any], *, store_id: str | int | None = None) -> SearchResultsPage:
         data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/products/promotions", params=self._pers_params(store_id), json=body)
@@ -963,7 +991,17 @@ class CoopAsyncClient:
         return await self._api_request_public("GET", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/categories?api-version={API_V1}")
 
     async def get_product_substitutes(self, store_id: str | int, product_substitute_id: str | int) -> Any:
-        return await self._api_request("GET", f"{RECIPE_DETAIL_BASE}/recipes/product/substitutes?storeId={store_id}&product_substitute_id={product_substitute_id}&api-version={API_V1}")
+        """Product substitutes via the www hybris cart route (live-verified Dec 2026).
+
+        Frontend (startApp bundle): `GET /carts/current/recipe/{id}` on a client built
+        with baseURL `${hybrisApiUrl}/coop` (module 14665, `/api/hybris`). The id is the
+        cart item's substituteIdentifier (`substituteId` on recipe entries), not a bare
+        EAN — with an arbitrary id the route still answers (JSON 500 "Ett fel inträffade"
+        without a matching cart/recipe item) instead of SPA-404, which proves the route
+        exists. The old guessed `/recipes/product/substitutes` route 404s everywhere.
+        `store_id` is kept for signature compatibility; the route does not take it.
+        """
+        return await self._api_request("GET", f"https://www.coop.se/api/hybris/carts/current/recipe/{product_substitute_id}")
 
     async def search_recipes_by_ean(self, eans: Any) -> Any:
         return await self._api_request("POST", f"{RECIPE_DETAIL_BASE}/northfork/search/ean?api-version={API_V1}", json=eans)

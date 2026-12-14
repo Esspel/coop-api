@@ -422,6 +422,61 @@ class TestVerifiedBugFixes:
         assert "quickSearch" not in p
 
     @pytest.mark.asyncio
+    async def test_related_multiple_parses_keyed_list(self, client, mock_session):
+        """Live: upstream returns [{productId: {count, items}}], not a dict."""
+        payload = [{"7350090451422": {"count": 2, "items": [{"id": "1", "type": "Product", "name": "Rel A"}, {"id": "2", "type": "Product", "name": "Rel B"}]}}]
+        mock_session.request = make_mock_session_method(make_mock_response(json_data=payload))
+        result = await client.get_related_products_multiple(["7350090451422"], store_id="253000")
+        assert [i.id for i in result.items] == ["1", "2"]
+
+    @pytest.mark.asyncio
+    async def test_related_sends_default_online_store(self, client, mock_session):
+        """Live: without store param, entities/related 404s."""
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={"results": {"count": 0, "items": []}}))
+        await client.get_related_products("7350090451422")
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        params = kwargs.get("params") or {}
+        assert params.get("store") == "253000" or "store=253000" in url
+
+    @pytest.mark.asyncio
+    async def test_popular_sends_store(self, client, mock_session):
+        """Live: recommend/popular 400s without store."""
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={"results": {"count": 0, "items": []}}))
+        await client.get_popular_recommendations()
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        params = kwargs.get("params") or {}
+        assert params.get("store") == "253000" or "store=253000" in url
+
+    @pytest.mark.asyncio
+    async def test_recent_sends_store(self, client, mock_session):
+        """Live: recommend/recent 400s without store."""
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={"results": {"count": 0, "items": []}}))
+        await client.get_recent_recommendations()
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        params = kwargs.get("params") or {}
+        assert params.get("store") == "253000" or "store=253000" in url
+
+    @pytest.mark.asyncio
+    async def test_stores_by_ids_uses_ledger_param_for_6digit(self, client, mock_session):
+        """Live: storeIds expects internal id (517), ledgerAccountNumbers the 6-digit ledger (182300)."""
+        mock_session.request = make_mock_session_method(make_mock_response(json_data=[{"storeId": 517, "ledgerAccountNumber": "182300"}]))
+        await client.get_stores_by_ids(["182300"])
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        assert "ledgerAccountNumbers=182300" in url
+
+    @pytest.mark.asyncio
+    async def test_stores_by_ids_keeps_storeids_param_for_internal(self, client, mock_session):
+        mock_session.request = make_mock_session_method(make_mock_response(json_data=[{"storeId": 517}]))
+        await client.get_stores_by_ids([517])
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        assert "storeIds=517" in url
+
+    @pytest.mark.asyncio
     async def test_public_request_sets_browser_ua(self, client, mock_session):
         mock_session.request = make_mock_session_method(make_mock_response(json_data={}))
         await client.search_products_loop("mjölk", store_id="253000")
@@ -435,6 +490,32 @@ class TestVerifiedBugFixes:
         await client.get_stores_by_coordinates(59.3293, 18.0686)
         _, kwargs = mock_session.request.call_args
         assert kwargs.get("headers", {}).get("User-Agent") == "coopapp-ios-7.34"
+
+    @pytest.mark.asyncio
+    async def test_product_substitutes_uses_hybris_cart_recipe_route(self, client, mock_session):
+        """Live-verified (Dec 2026): frontend call is GET /api/hybris/carts/current/recipe/{id}
+        (coopSettings serviceAccess.hybrisApiUrl + /coop -> /carts/current/recipe/{id}); the
+        old guessed proxy route /recipes/product/substitutes 404s everywhere. The cart route
+        answers JSON errors (500 without a cart item) instead of SPA 404 for any id."""
+        mock_session.request = make_mock_session_method(make_mock_response(json_data=[{"id": "7350126089247"}]))
+        result = await client.get_product_substitutes("253000", "7350090451422")
+        assert result == [{"id": "7350126089247"}]
+        args, kwargs = mock_session.request.call_args
+        assert args[0] == "GET"
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        assert url == "https://www.coop.se/api/hybris/carts/current/recipe/7350090451422"
+        assert "product_substitute_id=" not in url and "storeId=" not in url
+
+    @pytest.mark.asyncio
+    async def test_current_user_uses_www_route(self, client, mock_session):
+        """Live-verified (Dec 2026): PROFILE_BASE/userprofile/currentUser = dead 404;
+        www /api/userprofile/currentuser with cookie -> 200 {email, firstName, id, lastName, medmeraId}."""
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={"email": "a@b.se", "firstName": "A", "id": "1", "lastName": "B", "medmeraId": "9"}))
+        user = await client.get_current_user()
+        assert user.to_dict()["email"] == "a@b.se"  # CurrentUser is a raw passthrough
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        assert url == "https://www.coop.se/api/userprofile/currentuser"
 
 
 class TestCoopAsyncClientLifecycle:
