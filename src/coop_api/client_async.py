@@ -85,6 +85,8 @@ from .models import (
 
 _LOGGER = logging.getLogger(__name__)
 
+_BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
 
 class CoopAsyncClient:
     """Async API client for interacting with Coop Sverige endpoints."""
@@ -221,8 +223,11 @@ class CoopAsyncClient:
                 "Accept": "application/json",
             }
         )
+        # Cloudflare 1010 blocks Python/aiohttp default UA; proxy needs the iOS app UA.
         if "proxy.api.coop.se" in url:
             headers["User-Agent"] = "coopapp-ios-7.34"
+        elif "User-Agent" not in headers:
+            headers["User-Agent"] = _BROWSER_UA
         kwargs["headers"] = headers
 
         try:
@@ -260,6 +265,8 @@ class CoopAsyncClient:
         )
         if "proxy.api.coop.se" in url:
             headers["User-Agent"] = "coopapp-ios-7.34"
+        elif "User-Agent" not in headers:
+            headers["User-Agent"] = _BROWSER_UA
         kwargs["headers"] = headers
 
         try:
@@ -528,9 +535,10 @@ class CoopAsyncClient:
         return [PersonalOffer.from_dict(o) for o in offers if isinstance(o, dict)]
 
     async def activate_offer(self, identifier: str) -> dict[str, Any]:
-        """Activate a personal offer by its identifier."""
-        url = f"{PERSONAL_OFFERS_BASE}/offers/activate/{identifier}?api-version={API_V2}&channels=Coopse"
-        return await self._api_request("GET", url)  # type: ignore[no-any-return]
+        """Activate a personal offer by its identifier. Web uses PUT (GET 404s)."""
+        seg = urllib.parse.quote(str(identifier), safe="")
+        url = f"{PERSONAL_OFFERS_BASE}/offers/activate/{seg}?api-version={API_V2}&channels=Coopse"
+        return await self._api_request("PUT", url)  # type: ignore[no-any-return]
 
     def _offer_ref(self, offer: PersonalOffer | Deal) -> tuple[str, str]:
         """Return (offer_type, identifier) for the shopping-list offer endpoint.
@@ -553,10 +561,7 @@ class CoopAsyncClient:
         if not identifier:
             raise CoopAPIError("Offer has no identifier")
         seg = urllib.parse.quote(f"{offer_type}:{identifier}", safe=":")
-        url = (
-            f"{SMART_SHOPPING_LIST_BASE}/{urllib.parse.quote(str(shopping_list_id), safe='')}"
-            f"/offer/{seg}?api-version={API_V3}"
-        )
+        url = f"{SMART_SHOPPING_LIST_BASE}/{urllib.parse.quote(str(shopping_list_id), safe='')}/offer/{seg}?api-version={API_V3}"
         return await self._api_request("POST", url)
 
     async def add_deal_to_shopping_list(
@@ -573,10 +578,7 @@ class CoopAsyncClient:
         offer_identifier: str,
     ) -> Any:
         """Remove an offer from a shopping list (web: DELETE /{listId}/offer/{offerId})."""
-        url = (
-            f"{SMART_SHOPPING_LIST_BASE}/{urllib.parse.quote(str(shopping_list_id), safe='')}"
-            f"/offer/{urllib.parse.quote(str(offer_identifier), safe='')}?api-version={API_V3}"
-        )
+        url = f"{SMART_SHOPPING_LIST_BASE}/{urllib.parse.quote(str(shopping_list_id), safe='')}/offer/{urllib.parse.quote(str(offer_identifier), safe='')}?api-version={API_V3}"
         return await self._api_request("DELETE", url)
 
     # --- Store & Deals API ---
@@ -823,7 +825,8 @@ class CoopAsyncClient:
         if device:
             p["device"] = device
         if quick_search:
-            p["quickSearch"] = "true"
+            # Web wire name is `direct` (bundle helper 72791); `quickSearch` is ignored upstream.
+            p["direct"] = "true"
         p.update(kw)
         return p
 
@@ -842,9 +845,10 @@ class CoopAsyncClient:
         data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/stores?api-version={API_V2}", json=body)
         return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
 
-    async def search_entities(self, query: str, *, take: int = 20, page: int = 0, **kw: Any) -> SearchResultsPage:
+    async def search_entities(self, query: str, *, store_id: str | int | None = None, take: int = 20, page: int = 0, **kw: Any) -> SearchResultsPage:
+        # Without `store` param upstream returns 404 (verified live).
         body = {"query": query, "resultsOptions": {"skip": page * take, "take": take, **kw}}
-        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/entities?api-version={API_V2}", json=body)
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/entities", params=self._pers_params(store_id), json=body)
         return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
 
     async def search_entities_by_attribute(self, body: dict[str, Any], *, store_id: str | int | None = None) -> SearchResultsPage:
@@ -907,8 +911,9 @@ class CoopAsyncClient:
         return RecommendationResult.from_dict(data if isinstance(data, dict) else {})
 
     async def get_recent_recipe_recommendations(self, *, take: int = 20, page: int = 0, behavior_type: str | None = None) -> RecommendationResult:
+        # Without api-version param upstream returns 404 (verified live).
         body: dict[str, Any] = {"behaviorType": behavior_type, "resultsOptions": {"skip": page * take, "take": take}}
-        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/recommend/recipes/recent", json=body)
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/recommend/recipes/recent", params={"api-version": API_V2}, json=body)
         return RecommendationResult.from_dict(data if isinstance(data, dict) else {})
 
     # --- Article sustainability (public) ---

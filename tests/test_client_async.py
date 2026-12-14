@@ -47,15 +47,7 @@ class TestCoopAsyncClientPublicEndpoints:
     @pytest.mark.asyncio
     async def test_search_recipes_without_cookie(self, client, mock_session):
         """Recipe search should work without session cookie."""
-        mock_response = make_mock_response(
-            json_data={
-                "results": {
-                    "count": 1,
-                    "items": [{"id": 123, "title": "Test Recipe", "categories": ["Middag"]}],
-                    "facets": [{"values": [{"name": "Middag"}]}]
-                }
-            }
-        )
+        mock_response = make_mock_response(json_data={"results": {"count": 1, "items": [{"id": 123, "title": "Test Recipe", "categories": ["Middag"]}], "facets": [{"values": [{"name": "Middag"}]}]}})
         mock_session.request = make_mock_session_method(mock_response)
 
         result = await client.search_recipes(query="pasta")
@@ -91,11 +83,7 @@ class TestCoopAsyncClientPublicEndpoints:
     @pytest.mark.asyncio
     async def test_get_stores_by_coordinates_without_cookie(self, client, mock_session):
         """Store lookup by coordinates should work without session cookie."""
-        mock_response = make_mock_response(
-            json_data={
-                "stores": [{"storeId": "123", "name": "Test Store"}]
-            }
-        )
+        mock_response = make_mock_response(json_data={"stores": [{"storeId": "123", "name": "Test Store"}]})
         mock_session.request = make_mock_session_method(mock_response)
 
         result = await client.get_stores_by_coordinates(59.3293, 18.0686)
@@ -221,9 +209,7 @@ class TestCoopAsyncClientAuthenticatedEndpoints:
         def make_response(*args, **kwargs):
             nonlocal call_count
             call_count += 1
-            return make_mock_response(
-                json_data={"token": f"token-{call_count}", "expires_in": 3600}
-            )
+            return make_mock_response(json_data={"token": f"token-{call_count}", "expires_in": 3600})
 
         # session.get is a sync method returning async CM, so we use MagicMock
         mock_session.get = MagicMock(side_effect=make_response)
@@ -390,6 +376,65 @@ class TestOfferProductBuilding:
         assert args[0] == "DELETE"
         url = args[1] if len(args) > 1 else kwargs["url"]
         assert "/3114703/offer/1452-47032-1136639" in url
+
+
+class TestVerifiedBugFixes:
+    """Live-probe-verified (Dec 2026) endpoint/param fixes."""
+
+    @pytest.fixture
+    def client(self, mock_session):
+        c = CoopAsyncClient(session=mock_session, session_cookie="test-cookie", subscription_key=DEFAULT_SUB_KEY)
+        c._access_token = "test-access-token"
+        c._token_expires = datetime.max.replace(tzinfo=UTC)
+        return c
+
+    @pytest.mark.asyncio
+    async def test_activate_offer_uses_put(self, client, mock_session):
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={"offerActivated": True}))
+        await client.activate_offer("01a2584fbd2267fe5855f55a8d2c992e")
+        args, kwargs = mock_session.request.call_args
+        assert args[0] == "PUT"
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        assert "/offers/activate/01a2584fbd2267fe5855f55a8d2c992e" in url
+        assert "api-version=v2" in url and "channels=Coopse" in url
+
+    @pytest.mark.asyncio
+    async def test_search_entities_sends_store_param(self, client, mock_session):
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={"results": {"count": 0, "items": []}}))
+        await client.search_entities("mjölk", store_id="253000")
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        params = kwargs.get("params") or {}
+        assert params.get("store") == "253000" or "store=253000" in url
+
+    @pytest.mark.asyncio
+    async def test_recent_recipe_recommendations_sends_api_version(self, client, mock_session):
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={"results": {"count": 0, "items": []}}))
+        await client.get_recent_recipe_recommendations()
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        params = kwargs.get("params") or {}
+        assert params.get("api-version") == "v2" or "api-version=v2" in url
+
+    def test_pers_params_uses_direct_not_quicksearch(self, client):
+        p = client._pers_params("253000", quick_search=True)
+        assert p.get("direct") == "true"
+        assert "quickSearch" not in p
+
+    @pytest.mark.asyncio
+    async def test_public_request_sets_browser_ua(self, client, mock_session):
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={}))
+        await client.search_products_loop("mjölk", store_id="253000")
+        _, kwargs = mock_session.request.call_args
+        ua = kwargs.get("headers", {}).get("User-Agent", "")
+        assert ua.startswith("Mozilla/5.0")
+
+    @pytest.mark.asyncio
+    async def test_proxy_request_keeps_ios_ua(self, client, mock_session):
+        mock_session.request = make_mock_session_method(make_mock_response(json_data={"stores": []}))
+        await client.get_stores_by_coordinates(59.3293, 18.0686)
+        _, kwargs = mock_session.request.call_args
+        assert kwargs.get("headers", {}).get("User-Agent") == "coopapp-ios-7.34"
 
 
 class TestCoopAsyncClientLifecycle:
