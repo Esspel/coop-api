@@ -507,6 +507,17 @@ class TestVerifiedBugFixes:
         assert "product_substitute_id=" not in url and "storeId=" not in url
 
     @pytest.mark.asyncio
+    async def test_product_substitutes_encodes_path_injection(self, client, mock_session):
+        """Security: the id is an authenticated path segment; ../, /, ?, # and
+        whitespace must be percent-encoded so it cannot alter the request path,
+        query or fragment (url-path-injection in authenticated request)."""
+        mock_session.request = make_mock_session_method(make_mock_response(json_data=[]))
+        await client.get_product_substitutes("253000", "../../users/x/carts?api-version=v9#frag ment")
+        args, kwargs = mock_session.request.call_args
+        url = args[1] if len(args) > 1 else kwargs["url"]
+        assert url == ("https://www.coop.se/api/hybris/carts/current/recipe/%2E%2E%2F%2E%2E%2Fusers%2Fx%2Fcarts%3Fapi-version%3Dv9%23frag%20ment")
+
+    @pytest.mark.asyncio
     async def test_current_user_uses_www_route(self, client, mock_session):
         """Live-verified (Dec 2026): PROFILE_BASE/userprofile/currentUser = dead 404;
         www /api/userprofile/currentuser with cookie -> 200 {email, firstName, id, lastName, medmeraId}."""

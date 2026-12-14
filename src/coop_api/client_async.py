@@ -1001,7 +1001,12 @@ class CoopAsyncClient:
         exists. The old guessed `/recipes/product/substitutes` route 404s everywhere.
         `store_id` is kept for signature compatibility; the route does not take it.
         """
-        return await self._api_request("GET", f"https://www.coop.se/api/hybris/carts/current/recipe/{product_substitute_id}")
+        # Authenticated request: quote the id as one path segment so ../, /, ?, #
+        # or whitespace cannot alter the path/query/fragment (path injection).
+        # '.' is RFC3986-unreserved and quote() leaves it, so encode it too —
+        # otherwise "..%2F" can still be read as a dot-segment after decoding.
+        segment = urllib.parse.quote(str(product_substitute_id), safe="").replace(".", "%2E")
+        return await self._api_request("GET", f"https://www.coop.se/api/hybris/carts/current/recipe/{segment}")
 
     async def search_recipes_by_ean(self, eans: Any) -> Any:
         return await self._api_request("POST", f"{RECIPE_DETAIL_BASE}/northfork/search/ean?api-version={API_V1}", json=eans)
