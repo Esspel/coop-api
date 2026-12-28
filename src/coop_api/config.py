@@ -34,6 +34,9 @@ GLOBAL_SEARCH_SUB_KEY: Final[str] = "3becf0ce306f41a1ae94077c16798187"
 # User Profile API
 PROFILE_BASE: Final[str] = "https://external.api.coop.se/digital/profileapi"
 
+# Customer data API (own record: addresses, engagements/membership)
+CUSTOMER_BASE: Final[str] = "https://external.api.coop.se/digital/customers"
+
 # Smart Shopping List API (external host, v3)
 SMART_SHOPPING_LIST_BASE: Final[str] = "https://external.api.coop.se/digital/shoppinglist"
 

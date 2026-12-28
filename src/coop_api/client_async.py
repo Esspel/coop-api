@@ -21,6 +21,7 @@ from .config import (
     API_V6,
     API_V7,
     ARTICLE_BASE,
+    CUSTOMER_BASE,
     DEFAULT_SUB_KEY,
     GLOBAL_SEARCH_SUB_KEY,
     GLOBAL_SEARCH_URL,
@@ -48,6 +49,7 @@ from .models import (
     ConnectedCard,
     Consumption,
     CurrentUser,
+    CustomerData,
     Deal,
     ExpiringPoints,
     FavoriteProduct,
@@ -894,6 +896,14 @@ class CoopAsyncClient:
             raise CoopConnectionError(f"Connection error: {e}") from e
         return CurrentUser.from_dict(data if isinstance(data, dict) else {})
 
+    async def get_customer_data(self) -> CustomerData:
+        """Own customer record (addresses, engagements incl. MEMBERSHIP
+        association + validFrom, household). Live-verified 2026-12-28 with
+        the spa token + default subscription key. Serialized output
+        redacts socialSecurityNumber (see CustomerData.to_dict)."""
+        data = await self._api_request("GET", f"{CUSTOMER_BASE}/customer/data/me?api-version={API_V1}")
+        return CustomerData.from_dict(data if isinstance(data, dict) else {})
+
     # --- Smart Shopping List (external, v3) ---
 
     async def get_smart_shopping_lists(self) -> SmartShoppingListData:
@@ -1214,23 +1224,12 @@ class CoopAsyncClient:
     async def get_recipe_categories_by_id(self, recipe_id: str | int) -> Any:
         return await self._api_request_public("GET", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/categories?api-version={API_V1}")
 
-    async def get_product_substitutes(self, store_id: str | int, product_substitute_id: str | int) -> Any:
-        """Product substitutes via the www hybris cart route (live-verified Dec 2026).
-
-        Frontend (startApp bundle): `GET /carts/current/recipe/{id}` on a client built
-        with baseURL `${hybrisApiUrl}/coop` (module 14665, `/api/hybris`). The id is the
-        cart item's substituteIdentifier (`substituteId` on recipe entries), not a bare
-        EAN — with an arbitrary id the route still answers (JSON 500 "Ett fel inträffade"
-        without a matching cart/recipe item) instead of SPA-404, which proves the route
-        exists. The old guessed `/recipes/product/substitutes` route 404s everywhere.
-        `store_id` is kept for signature compatibility; the route does not take it.
-        """
-        # Authenticated request: quote the id as one path segment so ../, /, ?, #
-        # or whitespace cannot alter the path/query/fragment (path injection).
-        # '.' is RFC3986-unreserved and quote() leaves it, so encode it too —
-        # otherwise "..%2F" can still be read as a dot-segment after decoding.
-        segment = urllib.parse.quote(str(product_substitute_id), safe="").replace(".", "%2E")
-        return await self._api_request("GET", f"https://www.coop.se/api/hybris/carts/current/recipe/{segment}")
+    # NOTE: the hybris cart substitutes route
+    # (GET /api/hybris/carts/current/recipe/{substituteId}) is intentionally
+    # not exposed: it resolves substitutes for items in the web shop's
+    # server-side cart only (the id is a cart-item substituteIdentifier no
+    # read endpoint returns), so it cannot work stand-alone. Removed
+    # 2026-12-28 per Coop (hybris cart-bound), see MCP/HA tool removal.
 
     async def search_recipes_by_ean(self, eans: Any) -> Any:
         """Search recipes by EAN. Upstream expects a JSON object

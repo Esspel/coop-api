@@ -496,32 +496,6 @@ class TestVerifiedBugFixes:
         assert kwargs.get("headers", {}).get("User-Agent") == "coopapp-ios-7.34"
 
     @pytest.mark.asyncio
-    async def test_product_substitutes_uses_hybris_cart_recipe_route(self, client, mock_session):
-        """Live-verified (Dec 2026): frontend call is GET /api/hybris/carts/current/recipe/{id}
-        (coopSettings serviceAccess.hybrisApiUrl + /coop -> /carts/current/recipe/{id}); the
-        old guessed proxy route /recipes/product/substitutes 404s everywhere. The cart route
-        answers JSON errors (500 without a cart item) instead of SPA 404 for any id."""
-        mock_session.request = make_mock_session_method(make_mock_response(json_data=[{"id": "7350126089247"}]))
-        result = await client.get_product_substitutes("253000", "7350090451422")
-        assert result == [{"id": "7350126089247"}]
-        args, kwargs = mock_session.request.call_args
-        assert args[0] == "GET"
-        url = args[1] if len(args) > 1 else kwargs["url"]
-        assert url == "https://www.coop.se/api/hybris/carts/current/recipe/7350090451422"
-        assert "product_substitute_id=" not in url and "storeId=" not in url
-
-    @pytest.mark.asyncio
-    async def test_product_substitutes_encodes_path_injection(self, client, mock_session):
-        """Security: the id is an authenticated path segment; ../, /, ?, # and
-        whitespace must be percent-encoded so it cannot alter the request path,
-        query or fragment (url-path-injection in authenticated request)."""
-        mock_session.request = make_mock_session_method(make_mock_response(json_data=[]))
-        await client.get_product_substitutes("253000", "../../users/x/carts?api-version=v9#frag ment")
-        args, kwargs = mock_session.request.call_args
-        url = args[1] if len(args) > 1 else kwargs["url"]
-        assert url == ("https://www.coop.se/api/hybris/carts/current/recipe/%2E%2E%2F%2E%2E%2Fusers%2Fx%2Fcarts%3Fapi-version%3Dv9%23frag%20ment")
-
-    @pytest.mark.asyncio
     async def test_current_user_uses_www_route(self, client, mock_session):
         """Live-verified: www /api/userprofile/currentuser authenticates by
         session cookie only — a Bearer token gets 204 even when valid.

@@ -33,7 +33,15 @@ class Associations:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Associations":
-        return cls(associations=[a for a in data.get("associations") or [] if isinstance(a, dict)], raw=data)
+        # Live shape: {"associations": ["Coop Östra ekonomisk förening", ...]}
+        # — plain strings, not objects. Dict entries are kept as-is.
+        out: list[dict[str, Any]] = []
+        for a in data.get("associations") or []:
+            if isinstance(a, dict):
+                out.append(a)
+            elif isinstance(a, str) and a:
+                out.append({"name": a})
+        return cls(associations=out, raw=data)
 
     def to_dict(self) -> dict[str, Any]:
         from dataclasses import asdict
@@ -280,6 +288,35 @@ class CurrentUser:
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.raw)
+
+    model_dump = to_dict
+
+
+@dataclass
+class CustomerData:
+    """Own customer record from /digital/customers/customer/data/me.
+
+    Shape (live-verified 2026-12-28): {id, status, created, addresses[],
+    engagements[] (LOGIN / MEMBERSHIP with associationName + validFrom /
+    HOUSEHOLD), information{...}, identifications[]}. Serialized output
+    redacts information.socialSecurityNumber — consumers (MCP/HA) must
+    never receive or persist the personal identity number.
+    """
+
+    raw: dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "CustomerData":
+        return cls(raw=data)
+
+    def to_dict(self) -> dict[str, Any]:
+        import copy
+
+        data = copy.deepcopy(self.raw)
+        info = data.get("information") if isinstance(data, dict) else None
+        if isinstance(info, dict):
+            info.pop("socialSecurityNumber", None)
+        return data
 
     model_dump = to_dict
 
