@@ -330,21 +330,25 @@ class TestOfferProductBuilding:
         return c
 
     @pytest.mark.asyncio
-    async def test_personal_offer_uses_gke(self, client, mock_session):
+    async def test_personal_offer_uses_adobe_numeric_id(self, client, mock_session):
+        # Live-verified 2026-12-28: app-created rows are
+        # offerType=ADOBE with offerIdentifier = numeric offer.id; the hex
+        # activation identifier as GKE produces rows the app ignores.
         from coop_api import PersonalOffer
 
         mock_session.request = make_mock_session_method(make_mock_response(json_data={}))
         offer = PersonalOffer.from_dict(
             {
+                "id": 9029438,
                 "identifier": "01a2584fbd2267fe5855f55a8d2c992e",
                 "status": 1,
-                "offer": {"identifier": "01a2584fbd2267fe5855f55a8d2c992e", "name": "Billigare mjölk"},
+                "offer": {"id": 9029438, "name": "Billigare mjölk"},
             }
         )
         await client.add_offer_to_shopping_list("3114703", offer)
         args, kwargs = mock_session.request.call_args
         url = args[1] if len(args) > 1 else kwargs["url"]
-        assert "/3114703/offer/GKE:01a2584fbd2267fe5855f55a8d2c992e" in url
+        assert "/3114703/offer/ADOBE:9029438" in url
         assert "api-version=v3" in url
         assert "json" not in kwargs
 
@@ -519,14 +523,18 @@ class TestVerifiedBugFixes:
 
     @pytest.mark.asyncio
     async def test_current_user_uses_www_route(self, client, mock_session):
-        """Live-verified (Dec 2026): PROFILE_BASE/userprofile/currentUser = dead 404;
-        www /api/userprofile/currentuser with cookie -> 200 {email, firstName, id, lastName, medmeraId}."""
-        mock_session.request = make_mock_session_method(make_mock_response(json_data={"email": "a@b.se", "firstName": "A", "id": "1", "lastName": "B", "medmeraId": "9"}))
+        """Live-verified: www /api/userprofile/currentuser authenticates by
+        session cookie only — a Bearer token gets 204 even when valid.
+        The client must send Cookie and no Authorization header."""
+        mock_session.get = make_mock_session_method(make_mock_response(json_data={"email": "a@b.se", "firstName": "A", "id": "1", "lastName": "B", "medmeraId": "9"}))
         user = await client.get_current_user()
         assert user.to_dict()["email"] == "a@b.se"  # CurrentUser is a raw passthrough
-        args, kwargs = mock_session.request.call_args
-        url = args[1] if len(args) > 1 else kwargs["url"]
+        args, kwargs = mock_session.get.call_args
+        url = args[0] if args else kwargs["url"]
         assert url == "https://www.coop.se/api/userprofile/currentuser"
+        headers = kwargs.get("headers", {})
+        assert headers.get("Cookie", "").startswith(".AspNetCore.Cookies=")
+        assert "Authorization" not in headers
 
 
 class TestCoopAsyncClientLifecycle:

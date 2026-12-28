@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import urllib.parse
 from datetime import datetime, timedelta, timezone
@@ -240,7 +241,10 @@ class CoopAsyncClient:
                     text = await resp.text()
                     raise CoopAPIError(f"API error {resp.status}: {text}")
 
-                return await resp.json()
+                # Some 200s carry an empty body or a non-JSON mimetype
+                # (e.g. entities/by-attribute answers 200 with no body);
+                # resp.json() would raise ContentTypeError there.
+                return await self._read_body(resp)
 
         except aiohttp.ClientError as e:
             raise CoopConnectionError(f"Connection error: {e}") from e
@@ -272,6 +276,11 @@ class CoopAsyncClient:
         try:
             async with self.session.request(method, url, timeout=aiohttp.ClientTimeout(total=15), **kwargs) as resp:
                 if resp.status == 401:
+                    # Force a fresh token: _async_refresh_token would
+                    # otherwise keep the still-unexpired token that just
+                    # got rejected and retry with the same credentials.
+                    self._access_token = None
+                    self._token_expires = datetime.now(tz=timezone.utc)
                     await self._async_refresh_token()
                     headers["Authorization"] = f"Bearer {self._access_token}"
                     async with self.session.request(method, url, timeout=aiohttp.ClientTimeout(total=15), **kwargs) as retry_resp:
@@ -286,12 +295,26 @@ class CoopAsyncClient:
                 raise
             raise CoopAPIError(f"API request failed: {e}") from e
 
+    @staticmethod
+    async def _read_body(resp: aiohttp.ClientResponse) -> Any:
+        """JSON body, tolerating empty/non-JSON 200 bodies (-> {} / text)."""
+        try:
+            return await resp.json()
+        except (ValueError, aiohttp.ClientError):
+            text = await resp.text()
+            if not text.strip():
+                return {}
+            try:
+                return json.loads(text)
+            except ValueError:
+                return text
+
     async def _parse_response(self, resp: aiohttp.ClientResponse) -> Any:
         """Parse HTTP response and handle potential errors or empty bodies."""
         if resp.status in (200, 201):
             content_type = resp.headers.get("Content-Type", "")
             if "application/json" in content_type:
-                return await resp.json()
+                return await self._read_body(resp)
             text = await resp.text()
             return text if text else {}
         elif resp.status == 204:
@@ -334,8 +357,38 @@ class CoopAsyncClient:
         return PointsMatrix.from_dict(data if isinstance(data, dict) else {})
 
     async def get_expiring_points(self, year: int) -> list[ExpiringPoints]:
+        """Expiring points for one year.
+
+        Upstream ignores the year as a filter (verified live: asking for
+        2027 returns 2027-11 through all of 2028, interleaved with
+        zero-amount rows), so filter client-side: positive amounts whose
+        expiry date falls in the requested year.
+        """
+
+        def _amount(v: Any) -> float:
+            if isinstance(v, bool):
+                return 0.0
+            if isinstance(v, (int, float)):
+                return float(v)
+            if isinstance(v, str) and v.strip():
+                try:
+                    return float(v.strip().replace(",", "."))
+                except ValueError:
+                    return 0.0
+            return 0.0
+
         data = await self._api_request("GET", f"{API_BASE}/account/points/expiring/{year}?api-version={API_V1}")
-        return [ExpiringPoints.from_dict(x) for x in data if isinstance(x, dict)] if isinstance(data, list) else []
+        out: list[ExpiringPoints] = []
+        for x in data if isinstance(data, list) else []:
+            if not isinstance(x, dict):
+                continue
+            if _amount(x.get("amount")) <= 0:
+                continue
+            expiry = str(x.get("expiryDate") or x.get("expiry_date") or "")
+            if expiry and not expiry.startswith(str(year)):
+                continue
+            out.append(ExpiringPoints.from_dict(x))
+        return out
 
     async def get_monthly_earnings(self, year: int, month: int) -> MonthlyEarnings:
         data = await self._api_request("GET", f"{API_BASE}/account/points/monthly-earnings/{year}/{month}?api-version={API_V4}")
@@ -543,13 +596,26 @@ class CoopAsyncClient:
     def _offer_ref(self, offer: PersonalOffer | Deal) -> tuple[str, str]:
         """Return (offer_type, identifier) for the shopping-list offer endpoint.
 
-        Mirrors coop.se web: POST /{listId}/offer/{offerType}:{offerId} with no
-        body; the server resolves the offer object itself. The legacy proxy
-        /execute shape silently drops offerIdentifier/offerType (verified live).
+        Mirrors coop.se web/app: POST /{listId}/offer/{offerType}:{offerId}
+        with no body; the server resolves the offer object itself. The
+        legacy proxy /execute shape silently drops offerIdentifier/offerType
+        (verified live) and creates empty product rows.
+
+        Personal offers are ADOBE keyed by the numeric offer id
+        (offer_data["id"]) — the rows the Coop app creates and counts
+        (live-verified 2026-12-28). The hex activation identifier keyed as
+        GKE creates rows the app displays as 0 items.
         """
         if isinstance(offer, Deal):
             return offer.offer_type or "DKE", str(offer.campaign_id or offer.id)
-        return getattr(offer, "offer_type", None) or "GKE", str(offer.identifier)
+        offer_data = getattr(offer, "offer_data", None)
+        offer_id = offer_data.get("id") if isinstance(offer_data, dict) else None
+        offer_type = getattr(offer, "offer_type", None) or "ADOBE"
+        if offer_type == "GKE" and offer_id is not None:
+            offer_type = "ADOBE"
+        if offer_type == "ADOBE":
+            return "ADOBE", str(offer_id if offer_id is not None else offer.identifier)
+        return offer_type, str(offer.identifier)
 
     async def add_offer_to_shopping_list(
         self,
@@ -759,10 +825,19 @@ class CoopAsyncClient:
     # --- Profile API ---
 
     async def get_profile(self) -> UserProfile | None:
+        """Profile, or None only when upstream says there is none (404).
+
+        Auth/transport failures must surface instead of masquerading as
+        an empty profile.
+        """
         try:
             data = await self._api_request("GET", f"{PROFILE_BASE}/v1/profile?api-version={API_V1}")
-        except Exception:
+        except CoopNotFoundError:
             return None
+        except CoopAPIError as e:
+            if e.status_code == 404:
+                return None
+            raise
         return UserProfile.from_dict(data if isinstance(data, dict) else {})
 
     async def create_default_profile(self) -> UserProfile:
@@ -785,14 +860,38 @@ class CoopAsyncClient:
         return await self._api_request("DELETE", f"{PROFILE_BASE}/v1/profile/favorite-products/{product_id}?api-version={API_V1}")
 
     async def get_current_user(self) -> CurrentUser:
-        """Dead upstream route (404 live); www-coop profile carries the user.
+        """www SPA current-user endpoint, authenticated by session cookie.
 
-        Live probed 2026-12-14: PROFILE_BASE/userprofile/currentUser = 404
-        both versions. www /api/userprofile/currentuser: 204 unauthenticated;
-        with the session cookie -> 200 {email, firstName, id, lastName,
-        medmeraId} (verified with the user's real cookie).
+        Live-verified 2026-12-28: the endpoint ignores the Bearer token
+        used for the external APIs — Bearer-only requests get 204 (empty)
+        even with a valid token, while Cookie-only requests get
+        200 {id, medmeraId, firstName, lastName, email}. Sending the
+        cookie (and no Authorization/subscription-key headers) is
+        therefore required here.
         """
-        data = await self._api_request("GET", "https://www.coop.se/api/userprofile/currentuser")
+        if not self._session_cookie:
+            raise CoopAuthError("Session cookie required for current user")
+        headers = {
+            "Cookie": f".AspNetCore.Cookies={self._session_cookie}",
+            "Accept": "application/json",
+            "User-Agent": _BROWSER_UA,
+        }
+        try:
+            async with self.session.get(
+                "https://www.coop.se/api/userprofile/currentuser",
+                headers=headers,
+                timeout=aiohttp.ClientTimeout(total=15),
+            ) as resp:
+                if resp.status == 401:
+                    raise CoopAuthError("Invalid session cookie (current user)")
+                if resp.status == 204:
+                    raise CoopAuthError("Session cookie not accepted by www currentuser endpoint")
+                if resp.status >= 400:
+                    text = await resp.text()
+                    raise CoopAPIError(f"API error {resp.status}: {text}", status_code=resp.status, response_body=text)
+                data = await resp.json()
+        except aiohttp.ClientError as e:
+            raise CoopConnectionError(f"Connection error: {e}") from e
         return CurrentUser.from_dict(data if isinstance(data, dict) else {})
 
     # --- Smart Shopping List (external, v3) ---
@@ -805,8 +904,37 @@ class CoopAsyncClient:
         data = await self._api_request("GET", f"{SMART_SHOPPING_LIST_BASE}/suggested-list?api-version={API_V3}")
         return SuggestedList.from_dict(data if isinstance(data, dict) else {})
 
+    @staticmethod
+    def _sanitize_product_rows(products: Any) -> list[dict[str, Any]]:
+        """Strip null-valued keys from product rows.
+
+        Rows taken verbatim from get_suggested_list carry ``id: null``
+        (amount/unit/ean also null); upstream rejects the whole request
+        (400 "could not be converted") or silently drops such rows.
+        Minimal {name, placement} rows are accepted (live-verified).
+        """
+        out: list[dict[str, Any]] = []
+        for row in products if isinstance(products, list) else []:
+            if not isinstance(row, dict):
+                continue
+            clean: dict[str, Any] = {}
+            for k, v in row.items():
+                if v is None:
+                    continue
+                if k == "quantity" and isinstance(v, float) and v.is_integer():
+                    v = str(int(v))
+                elif k == "quantity" and isinstance(v, (int, float)):
+                    v = str(v)
+                clean[k] = v
+            if clean.get("name"):
+                out.append(clean)
+        return out
+
     async def save_suggested_list(self, name: str, products: list[dict[str, Any]]) -> Any:
-        return await self._api_request("POST", f"{SMART_SHOPPING_LIST_BASE}/suggested-list?api-version={API_V3}", json={"name": name, "products": products})
+        clean = self._sanitize_product_rows(products)
+        if products and not clean:
+            raise CoopAPIError("save_suggested_list: no usable products (every row lacks a name)")
+        return await self._api_request("POST", f"{SMART_SHOPPING_LIST_BASE}/suggested-list?api-version={API_V3}", json={"name": name, "products": clean})
 
     async def search_ingredients(self, name: str) -> list[IngredientSuggestion]:
         data = await self._api_request("GET", f"{SMART_SHOPPING_LIST_BASE}/ingredients/{urllib.parse.quote(name, safe='')}?api-version={API_V3}")
@@ -823,7 +951,21 @@ class CoopAsyncClient:
         return await self._api_request("PUT", f"{SMART_SHOPPING_LIST_BASE}/{urllib.parse.quote(str(list_id), safe='')}/{urllib.parse.quote(name, safe='')}/?api-version={API_V3}")
 
     async def add_recipe_to_smart_list(self, list_id: str | int, recipe_id: str | int, ingredients: Any = None) -> Any:
-        return await self._api_request("POST", f"{SMART_SHOPPING_LIST_BASE}/{list_id}/recipe/{recipe_id}?api-version={API_V3}", json=ingredients)
+        """Add a recipe to a smart list. Body must be ProductRequest[]:
+        an empty JSON array (not {} / null) when no ingredient rows are
+        given — {} fails upstream deserialization (400), null fails with
+        415 (both live-verified)."""
+        if ingredients is None:
+            rows: list[dict[str, Any]] = []
+        elif isinstance(ingredients, dict):
+            rows = self._sanitize_product_rows([ingredients]) if ingredients else []
+        elif isinstance(ingredients, (list, tuple)):
+            rows = self._sanitize_product_rows(list(ingredients))
+        else:
+            raise CoopAPIError(f"ingredients must be a list of product rows, got {type(ingredients).__name__}")
+        seg_list = urllib.parse.quote(str(list_id), safe="")
+        seg_recipe = urllib.parse.quote(str(recipe_id), safe="")
+        return await self._api_request("POST", f"{SMART_SHOPPING_LIST_BASE}/{seg_list}/recipe/{seg_recipe}?api-version={API_V3}", json=rows)
 
     async def remove_recipe_from_smart_list(self, list_id: str | int, recipe_id: str | int) -> Any:
         return await self._api_request("DELETE", f"{SMART_SHOPPING_LIST_BASE}/{list_id}/recipe/{recipe_id}?api-version={API_V3}")
@@ -868,7 +1010,29 @@ class CoopAsyncClient:
         return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
 
     async def search_entities_by_attribute(self, body: dict[str, Any], *, store_id: str | int | None = None) -> SearchResultsPage:
-        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/entities/by-attribute", params=self._pers_params(store_id), json=body)
+        """Search entities by attribute.
+
+        Live-probed 2026-12-28: upstream requires ``attribute`` as an
+        object — flat {"attribute": "brand", "values": [...]} fails with
+        400 "Failed to read HTTP message" and {"attributeName": ...}
+        with "'attribute' must not be null". Even the object envelope
+        answers 200 {} (no results) for every attribute/value tried, so
+        the endpoint currently returns nothing upstream. Reasonable flat
+        caller formats are normalized into the object envelope here.
+        """
+        send_body: dict[str, Any] = dict(body) if isinstance(body, dict) else {}
+        attr = send_body.get("attribute")
+        if isinstance(attr, str):
+            values = send_body.pop("values", None)
+            if values is None:
+                values = send_body.pop("attributeValues", None)
+            send_body["attribute"] = {"attributeName": attr, "values": values or []}
+        elif attr is None and ("attributeName" in send_body or "values" in send_body):
+            send_body["attribute"] = {
+                "attributeName": send_body.pop("attributeName", None),
+                "values": send_body.pop("values", []),
+            }
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/entities/by-attribute", params=self._pers_params(store_id), json=send_body)
         return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
 
     async def search_entities_by_id(self, ids: list[str | int], *, store_id: str | int | None = None, customer_groups: Any = None, device: str | None = None) -> list[SearchEntity]:
@@ -877,8 +1041,10 @@ class CoopAsyncClient:
         items = (r or {}).get("items") or [] if isinstance(r, dict) else []
         return [SearchEntity.from_dict(x) for x in items if isinstance(x, dict)]
 
-    async def search_pointshop_by_id(self, ids: list[str | int]) -> list[SearchEntity]:
-        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/pointshops/by-id", json=list(ids))
+    async def search_pointshop_by_id(self, ids: list[str | int], *, store_id: str | int | None = None) -> list[SearchEntity]:
+        # Without api-version/store params upstream 404s (live-verified
+        # 2026-12-28: same call with ?api-version=v2&store=253000 -> 200).
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/pointshops/by-id", params=self._pers_params(store_id), json=list(ids))
         items = ((data.get("results") or {}).get("items") or []) if isinstance(data, dict) else []
         return [SearchEntity.from_dict(x) for x in items if isinstance(x, dict) and x.get("type") in ("PartneroffersEntity", "PointshopEntity")]
 
@@ -915,8 +1081,46 @@ class CoopAsyncClient:
         return RecommendationResult(items=[SearchEntity.from_dict(x) for x in items], raw=raw)
 
     async def get_product_promotions(self, body: dict[str, Any], *, store_id: str | int | None = None) -> SearchResultsPage:
-        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/products/promotions", params=self._pers_params(store_id), json=body)
-        return SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
+        """Product promotions, optionally filtered to requested EANs.
+
+        Live-verified 2026-12-28: upstream ignores the request body
+        entirely (every body shape returns the same unfiltered promotion
+        list). When the caller asks for specific products (``eans`` /
+        ``ids`` / ``entity.id`` in the body), filter the returned items
+        client-side over a wider first page so the result actually
+        corresponds to the request.
+        """
+        requested: set[str] = set()
+        if isinstance(body, dict):
+            for key in ("eans", "ids", "productIds"):
+                vals = body.get(key)
+                if isinstance(vals, (list, tuple, set)):
+                    requested.update(str(v) for v in vals if v is not None)
+                elif vals is not None:
+                    requested.add(str(vals))
+            entity = body.get("entity")
+            if isinstance(entity, dict) and entity.get("id") is not None:
+                requested.add(str(entity["id"]))
+            products = body.get("products")
+            if isinstance(products, list):
+                for p in products:
+                    if isinstance(p, dict):
+                        for k in ("ean", "id", "externalId"):
+                            if p.get(k) is not None:
+                                requested.add(str(p[k]))
+        send_body: dict[str, Any] = dict(body) if isinstance(body, dict) else {}
+        opts = send_body.get("resultsOptions") if isinstance(send_body.get("resultsOptions"), dict) else {}
+        opts = {**opts}
+        if requested and "take" not in opts:
+            opts["take"] = 100
+        opts.setdefault("skip", 0)
+        send_body["resultsOptions"] = opts
+        data = await self._api_request_public("POST", f"{PERSONALIZATION_BASE}/search/products/promotions", params=self._pers_params(store_id), json=send_body)
+        page = SearchResultsPage.from_dict(data if isinstance(data, dict) else {})
+        if requested:
+            page.items = [it for it in page.items if it.id in requested or str((it.raw or {}).get("ean") or "") in requested]
+            page.count = len(page.items)
+        return page
 
     async def get_popular_recommendations(self, *, store_id: str | int | None = None, take: int = 20, **kw: Any) -> RecommendationResult:
         body = {"entityType": ["Product"], **kw, "resultsOptions": {"skip": 0, "take": take}}
@@ -953,12 +1157,32 @@ class CoopAsyncClient:
     # --- Recipe extras ---
 
     async def get_recipe_rating(self, recipe_id: str | int) -> RecipeRating:
-        data = await self._api_request_public("GET", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/rating?api-version={API_V1}")
-        return RecipeRating.from_dict(data if isinstance(data, dict) else {})
+        """Public recipe rating.
+
+        The dedicated /rating route 404s upstream (live-verified
+        2026-12-28, incl. /ratings variant); the same average rating and
+        vote count are served on the recipe detail payload, so fall back
+        to that instead of surfacing a dead route as an error.
+        """
+        try:
+            data = await self._api_request_public("GET", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/rating?api-version={API_V1}")
+            return RecipeRating.from_dict(data if isinstance(data, dict) else {})
+        except CoopNotFoundError:
+            detail = await self.get_recipe_by_id(recipe_id)
+            raw = detail.raw if isinstance(detail.raw, dict) else {}
+            rating = raw.get("avgRating", raw.get("averageRating"))
+            return RecipeRating(rating=rating, raw={"rating": rating, "averageRating": rating, "numberOfVotes": raw.get("numberOfVotes")})
 
     async def get_my_recipe_rating(self, recipe_id: str | int) -> RecipeRating:
-        data = await self._api_request("GET", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/rating/me?api-version={API_V1}")
-        return RecipeRating.from_dict(data if isinstance(data, dict) else {})
+        """Own rating; "not rated yet" (upstream 404) is a legitimate
+        empty answer, not an error."""
+        try:
+            data = await self._api_request("GET", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/rating/me?api-version={API_V1}")
+            return RecipeRating.from_dict(data if isinstance(data, dict) else {})
+        except CoopAPIError as e:
+            if e.status_code == 404 or isinstance(e, CoopNotFoundError):
+                return RecipeRating(rating=None, raw={"rating": None, "exists": False})
+            raise
 
     async def rate_recipe(self, recipe_id: str | int, rating: int) -> Any:
         return await self._api_request("POST", f"{RECIPE_DETAIL_BASE}/recipes/{recipe_id}/rating?api-version={API_V1}", json={"rating": rating})
@@ -1009,7 +1233,18 @@ class CoopAsyncClient:
         return await self._api_request("GET", f"https://www.coop.se/api/hybris/carts/current/recipe/{segment}")
 
     async def search_recipes_by_ean(self, eans: Any) -> Any:
-        return await self._api_request("POST", f"{RECIPE_DETAIL_BASE}/northfork/search/ean?api-version={API_V1}", json=eans)
+        """Search recipes by EAN. Upstream expects a JSON object
+        {"eans": [...]} — a bare array is rejected (400). Callers may
+        pass a list/tuple/set of EANs, a single EAN, or the object."""
+        if isinstance(eans, (list, tuple, set)):
+            payload: Any = {"eans": [str(e) for e in eans]}
+        elif isinstance(eans, dict):
+            payload = eans
+        elif eans is None:
+            payload = {"eans": []}
+        else:
+            payload = {"eans": [str(eans)]}
+        return await self._api_request("POST", f"{RECIPE_DETAIL_BASE}/northfork/search/ean?api-version={API_V1}", json=payload)
 
     async def clear_rating_cache(self, page_url: str, recipe_id: str | int, rating: int) -> Any:
         """Clear www-origin recipe rating cache (PUT /api/userprofile/clearratingcache/)."""

@@ -79,21 +79,25 @@ class TestCoopSyncClient:
             assert call_args[1]["headers"]["Ocp-Apim-Subscription-Key"] == DEFAULT_SUB_KEY
 
     def test_get_recipes_by_external_ids_batch(self, client):
-        """Get multiple recipes should use batch endpoint."""
+        """Bulk fetch must go per-id: upstream rejects recipeIds=a,b (400)."""
         with patch.object(client._client, 'get') as mock_get:
-            mock_response = MagicMock()
-            mock_response.status_code = 200
-            mock_response.json.return_value = [
-                {"id": 123, "title": "Recipe 1"},
-                {"id": 456, "title": "Recipe 2"},
+            def _resp(payload):
+                m = MagicMock()
+                m.status_code = 200
+                m.json.return_value = payload
+                return m
+
+            mock_get.side_effect = [
+                _resp({"id": 123, "name": "Recipe 1"}),
+                _resp({"id": 456, "name": "Recipe 2"}),
             ]
-            mock_get.return_value = mock_response
 
-            client.get_recipes_by_external_ids([123, 456])
+            recipes = client.get_recipes_by_external_ids([123, 456])
 
-            mock_get.assert_called_once()
-            call_args = mock_get.call_args
-            assert "recipeIds=123,456" in call_args[0][0]
+            assert [r.id for r in recipes] == [123, 456]
+            assert mock_get.call_count == 2
+            urls = [c[0][0] for c in mock_get.call_args_list]
+            assert all("recipeIds=" not in u for u in urls)
 
     def test_get_recipes_empty_list(self, client):
         """Empty list should return empty result."""

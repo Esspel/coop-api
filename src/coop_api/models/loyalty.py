@@ -19,8 +19,8 @@ class PointGrouping:
         return cls(
             id=data.get("id"),
             label=data.get("label", ""),
-            points=data.get("points", 0),
-            monetary=float(data.get("monetary", 0.0)),
+            points=int(_f(data.get("points"))),
+            monetary=_f(data.get("monetary")),
             type=data.get("type", ""),
         )
 
@@ -32,9 +32,29 @@ class PointGrouping:
     model_dump = to_dict
 
 
+def _f(value: Any, default: float = 0.0) -> float:
+    """Tolerant float parse (comma decimals / space-grouped strings)."""
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str) and value.strip():
+        try:
+            return float(value.strip().replace("\xa0", "").replace(" ", "").replace(",", "."))
+        except ValueError:
+            return default
+    return default
+
+
 @dataclass
 class BonusLevel:
-    """A level in the bonus ladder."""
+    """A level in the bonus ladder.
+
+    Live upstream shape (verified 2026-12-28): ``{fromAmount, toAmount,
+    reward, current, completed, order, rewardLabel, amountCompleted,
+    amountRemaining}`` — no id/label/amountRequired/percentage. Those
+    legacy keys are still accepted when present.
+    """
 
     id: int | str | None = None
     label: str = ""
@@ -43,17 +63,34 @@ class BonusLevel:
     amount_remaining: float = 0.0
     percentage: float = 0.0
     monetary_earnings: float = 0.0
+    amount_to: float = 0.0
+    amount_completed: float = 0.0
+    reward: float = 0.0
+    completed: bool = False
+    order: int | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "BonusLevel":
+        amount_to = _f(data.get("toAmount", data.get("amountTo")))
+        amount_completed = _f(data.get("amountCompleted"))
+        percentage = data.get("percentage")
+        if percentage is None and amount_to > 0:
+            percentage = amount_completed / amount_to * 100.0
+        reward = _f(data.get("reward"))
+        order = data.get("order")
         return cls(
-            id=data.get("id"),
-            label=data.get("label", ""),
-            current=data.get("current", False),
-            amount_required=float(data.get("amountRequired", 0.0)),
-            amount_remaining=float(data.get("amountRemaining", 0.0)),
-            percentage=float(data.get("percentage", 0.0)),
-            monetary_earnings=float(data.get("monetaryEarnings", 0.0)),
+            id=data.get("id") if data.get("id") is not None else order,
+            label=str(data.get("label") or data.get("rewardLabel") or (str(int(reward)) if reward else "")),
+            current=bool(data.get("current", False)),
+            amount_required=_f(data.get("fromAmount", data.get("amountRequired"))),
+            amount_remaining=_f(data.get("amountRemaining")),
+            percentage=_f(percentage),
+            monetary_earnings=_f(data.get("monetaryEarnings")),
+            amount_to=amount_to,
+            amount_completed=amount_completed,
+            reward=reward,
+            completed=bool(data.get("completed", False)),
+            order=int(order) if isinstance(order, (int, float)) and not isinstance(order, bool) else None,
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -88,8 +125,8 @@ class LoyaltyBalance:
                 or ""
             ),
             member_number=str(account.get("memberNumber") or data.get("memberNumber") or ""),
-            total_points=int(data.get("points", 0)),
-            total_monetary=float(data.get("monetaryEarnings", 0.0)),
+            total_points=int(_f(data.get("points", data.get("totalPoints")))),
+            total_monetary=_f(data.get("monetaryWorth", data.get("monetaryEarnings"))),
             account_info=account if isinstance(account, dict) else {},
             raw=data,
         )

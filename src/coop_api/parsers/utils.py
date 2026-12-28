@@ -69,6 +69,7 @@ def parse_store_deals(raw_data: Any) -> list[Deal]:
         )
 
     deals: list[Deal] = []
+    seen_deal_keys: set[str] = set()
 
     def _build_deal_from_obj(obj: dict[str, Any], parent: dict[str, Any] | None = None) -> Deal | None:
         if not isinstance(obj, dict):
@@ -162,6 +163,12 @@ def parse_store_deals(raw_data: Any) -> list[Deal]:
                         }
                     )
             deal.raw["clusterInteriorOffers"] = articles
+            # The "Alla" sorting group duplicates every campaign in the
+            # per-category groups; count each campaign once (first wins).
+            key = deal.campaign_id or deal.id or f"{deal.external_id}|{deal.title}"
+            if key in seen_deal_keys:
+                continue
+            seen_deal_keys.add(key)
             deals.append(deal)
 
     return deals

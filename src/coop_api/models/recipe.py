@@ -184,6 +184,7 @@ class RecipeDetail:
     image: str = ""
     rating: float | None = None
     servings: int | None = None
+    difficulty: str | None = None
     categories: list[str] = field(default_factory=list)
     ingredients: list[RecipeIngredient] = field(default_factory=list)
     instructions: list[str] = field(default_factory=list)
@@ -219,6 +220,21 @@ class RecipeDetail:
         else:
             steps = []
 
+        # Live detail shape: numberOfServings is null and servings live in
+        # yieldValue (float, e.g. 4.0); difficulty is only present as the
+        # "Svårighetsgrad" entry of the nested categories list.
+        servings = data.get("numberOfServings") or data.get("yieldValue")
+        if isinstance(servings, float) and servings.is_integer():
+            servings = int(servings)
+        difficulty = data.get("difficulty")
+        if not difficulty:
+            for entry in data.get("categories") or []:
+                if isinstance(entry, dict):
+                    cats = entry.get("categories") or []
+                    if len(cats) >= 2 and cats[0] == "Svårighetsgrad":
+                        difficulty = cats[1]
+                        break
+
         return cls(
             id=data.get("id") or int(data.get("externalId", 0)),
             external_id=data.get("externalId"),
@@ -227,7 +243,8 @@ class RecipeDetail:
             url=str(data.get("url") or ""),
             image=str(data.get("imageUrl") or data.get("image_url") or ""),
             rating=float(data["avgRating"]) if data.get("avgRating") is not None else None,
-            servings=data.get("numberOfServings"),
+            servings=servings,
+            difficulty=str(difficulty) if difficulty else None,
             categories=data.get("categories", []),
             ingredients=all_ingredients,
             instructions=steps,

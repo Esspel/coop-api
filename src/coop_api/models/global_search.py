@@ -126,21 +126,27 @@ class GlobalSearchRequestBody:
         now = datetime.now(timezone.utc)
         ts = now.strftime("%Y-%m-%d %H:%M:%S.%f")[:-3] + "Z"
 
+        # Live-verified 2026-12-28: upstream honours skip/take and ignores
+        # pagination{from,size} (results_take had no effect). Send both so
+        # either interpretation caps the section size.
+        def _opts(size: int) -> dict[str, Any]:
+            return {"skip": 0, "take": size, "pagination": {"from": 0, "size": size}}
+
         return cls(
             query=query,
             recipes_is_food_box=recipes_is_food_box,
-            results_options={"pagination": {"from": 0, "size": results_take}},
-            stores_results_options={"pagination": {"from": 0, "size": stores_take}},
-            editorial_content_results_options={"pagination": {"from": 0, "size": editorial_take}},
+            results_options=_opts(results_take),
+            stores_results_options=_opts(stores_take),
+            editorial_content_results_options=_opts(editorial_take),
             pointshop_results_options={
                 "filters": [
                     {"attributeName": "validityStartDate", "values": [{"from": ts, "includeLower": True, "includeUpper": False}]},
                     {"attributeName": "validityEndDate", "values": [{"from": ts, "includeLower": True, "includeUpper": False}]},
                 ],
-                "pagination": {"from": 0, "size": pointshop_take},
+                **_opts(pointshop_take),
             },
             recipes_results_options={
                 "isFoodBox": recipes_is_food_box,
-                "pagination": {"from": 0, "size": recipes_take},
+                **_opts(recipes_take),
             },
         )

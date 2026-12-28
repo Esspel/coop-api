@@ -5,9 +5,30 @@ from datetime import datetime
 from typing import Any
 
 
+def _num(value: Any, default: float = 0.0) -> float:
+    """Tolerant numeric parse (Swedish comma/space strings, None)."""
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str) and value.strip():
+        try:
+            return float(value.strip().replace("\xa0", "").replace(" ", "").replace(",", "."))
+        except ValueError:
+            return default
+    return default
+
+
 @dataclass
 class PurchaseHistoryEntry:
-    """A single purchase history entry."""
+    """A single purchase history entry.
+
+    Live upstream shape (verified 2026-12-28): purchases are transactions
+    ``{timestamp, description (store name), descriptionDetails,
+    transactionType, transactionTypeId, monetaryValue, id, old}`` — there
+    is no per-purchase item list, store ledger, points or bonus field.
+    Older/guessed key variants are still accepted for compatibility.
+    """
 
     date: datetime | None = None
     store_name: str = ""
@@ -16,14 +37,19 @@ class PurchaseHistoryEntry:
     points_earned: int = 0
     bonus_earned: float = 0.0
     items: list[dict[str, Any]] = field(default_factory=list)
+    transaction_type: str = ""
+    transaction_type_id: Any = None
+    description_details: str = ""
+    purchase_id: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "PurchaseHistoryEntry":
-        # Parse date from various formats
+        # Parse date from various formats (live key: timestamp)
         date = None
         date_str = (
-            data.get("date")
+            data.get("timestamp")
+            or data.get("date")
             or data.get("purchaseDate")
             or data.get("created")
             or data.get("time")
@@ -38,12 +64,16 @@ class PurchaseHistoryEntry:
 
         return cls(
             date=date,
-            store_name=str(data.get("storeName") or data.get("store") or ""),
+            store_name=str(data.get("description") or data.get("storeName") or data.get("store") or ""),
             store_ledger=str(data.get("storeLedgerAccountNumber") or data.get("ledgerAccountNumber") or ""),
-            total_amount=float(data.get("totalAmount") or data.get("amount") or 0.0),
-            points_earned=int(data.get("pointsEarned") or data.get("points") or 0),
-            bonus_earned=float(data.get("bonusEarned") or data.get("bonus") or 0.0),
+            total_amount=_num(data.get("monetaryValue", data.get("totalAmount", data.get("amount")))),
+            points_earned=int(_num(data.get("pointsEarned", data.get("points")))),
+            bonus_earned=_num(data.get("bonusEarned", data.get("bonus"))),
             items=data.get("items") or data.get("products") or [],
+            transaction_type=str(data.get("transactionType") or ""),
+            transaction_type_id=data.get("transactionTypeId"),
+            description_details=str(data.get("descriptionDetails") or ""),
+            purchase_id=str(data.get("id") or ""),
             raw=data,
         )
 

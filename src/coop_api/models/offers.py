@@ -15,8 +15,11 @@ class PersonalOffer:
     offer_data: dict[str, Any] = field(default_factory=dict)
     raw: dict[str, Any] = field(default_factory=dict)
     # offerType in POST /{listId}/offer/{offerType}:{offerId}; personal offers
-    # use "GKE" (store campaign deals use "DKE", see Deal).
-    offer_type: str = "GKE"
+    # use "ADOBE" keyed by the numeric offer id (verified live 2026-12-28:
+    # app-created list rows carry offerType ADOBE + offerIdentifier =
+    # offer.id; the hex activation identifier with type "GKE" creates rows
+    # the Coop app does not count). Store deals use "DKE" (see Deal).
+    offer_type: str = "ADOBE"
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "PersonalOffer":
@@ -34,7 +37,7 @@ class PersonalOffer:
             offer_data=offer_obj if isinstance(offer_obj, dict) else {},
             raw=data,
             offer_type=str(
-                data.get("offerType") or offer_obj.get("offerType") or "GKE"
+                data.get("offerType") or offer_obj.get("offerType") or "ADOBE"
             ),
         )
 

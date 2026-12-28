@@ -195,27 +195,20 @@ class CoopSyncClient:
         """
         if not external_ids:
             return []
-        ids_param = ",".join(str(i) for i in external_ids)
-        url = f"{RECIPE_DETAIL_BASE}/recipes?recipeIds={ids_param}&api-version={API_V1}"
-        try:
-            response = self._client.get(
-                url,
-                headers=self._get_headers(),
-            )
-        except httpx.HTTPError as e:
-            raise CoopConnectionError(f"Coop API request failed: {e}") from e
-
-        if response.status_code == 401:
-            raise CoopAuthError("Authentication required for this endpoint")
-        if response.status_code >= 400:
-            raise CoopAPIError(f"API error {response.status_code}: {response.text}")
-
-        data = response.json()
-        recipes = []
-        if isinstance(data, list):
-            for item in data:
-                if isinstance(item, dict):
-                    recipes.append(RecipeDetail.from_dict(item))
+        # Upstream rejects the comma-joined recipeIds param (400 "The
+        # value 'a,b' is not valid"); fetch individually, skipping
+        # missing ids (mirrors the async client's wrapper behaviour).
+        recipes: list[RecipeDetail] = []
+        errors: list[str] = []
+        for external_id in external_ids:
+            try:
+                recipes.append(self.get_recipe_by_id(external_id))
+            except CoopNotFoundError:
+                continue
+            except CoopAPIError as e:
+                errors.append(f"{external_id}: {e}")
+        if errors and not recipes:
+            raise CoopAPIError("; ".join(errors))
         return recipes
 
     def global_search(

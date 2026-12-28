@@ -365,9 +365,11 @@ class SearchResultsPage:
 
 @dataclass
 class AutocompleteResult:
-    queries: list[Any] = field(default_factory=list)
+    queries: Any = field(default_factory=list)
     custom_data: dict[str, Any] = field(default_factory=dict)
-    scoped_query: str = ""
+    # Live upstream sends an object {query, scopes, scopeAttributeName};
+    # keep it structured (str() mangled it into a Python-repr string).
+    scoped_query: Any = ""
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
@@ -375,7 +377,7 @@ class AutocompleteResult:
         return cls(
             queries=data.get("queries") or [],
             custom_data=_d(data.get("customData")),
-            scoped_query=str(data.get("scopedQuery") or ""),
+            scoped_query=data.get("scopedQuery") or "",
             raw=data,
         )
 

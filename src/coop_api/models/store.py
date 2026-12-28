@@ -17,10 +17,19 @@ class Store:
     latitude: float = 0.0
     longitude: float = 0.0
     distance_km: float | None = None
+    concept_name: str = ""
+    url: str = ""
+    is_main_favorite_store: bool = False
     raw: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "Store":
+        def _f(v: Any) -> float:
+            try:
+                return float(v or 0.0)
+            except (TypeError, ValueError):
+                return 0.0
+
         return cls(
             id=str(data.get("id") or data.get("storeId") or ""),
             ledger_account_number=str(data.get("ledgerAccountNumber") or data.get("reskontranummer") or ""),
@@ -28,9 +37,12 @@ class Store:
             address=str(data.get("address") or data.get("street") or ""),
             city=str(data.get("city") or data.get("postalCity") or ""),
             postal_code=str(data.get("postalCode") or data.get("zipCode") or ""),
-            latitude=float(data.get("latitude") or data.get("lat") or 0.0),
-            longitude=float(data.get("longitude") or data.get("lon") or 0.0),
+            latitude=_f(data.get("latitude") or data.get("lat")),
+            longitude=_f(data.get("longitude") or data.get("lon")),
             distance_km=float(data["distanceKm"]) if data.get("distanceKm") is not None else None,
+            concept_name=str(data.get("conceptName") or ""),
+            url=str(data.get("url") or ""),
+            is_main_favorite_store=bool(data.get("isMainFavoriteStore", False)),
             raw=data,
         )
 
@@ -74,6 +86,9 @@ class StoreInfo(Store):
             latitude=base.latitude,
             longitude=base.longitude,
             distance_km=base.distance_km,
+            concept_name=base.concept_name,
+            url=base.url,
+            is_main_favorite_store=base.is_main_favorite_store,
             phone=str(data.get("phone") or data.get("telephone") or ""),
             email=str(data.get("email") or ""),
             services=data.get("services") or data.get("amenities") or [],
