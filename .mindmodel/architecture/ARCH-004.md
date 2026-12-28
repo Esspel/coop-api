@@ -1,0 +1,8 @@
+- **Category**: Architecture
+- **Constraint ID**: ARCH-004
+- **Title**: Module organization
+- **Description**: Package modules: config.py (constants), exceptions.py (hierarchy), models/ (dataclass models with from_dict/to_dict), parsers/ (utility parsers), client_sync.py/client_async.py (HTTP clients). The endpoints/ directory is currently empty.
+- **Rationale**: Clear separation of config, error, model, parsing, and transport concerns.
+- **Severity**: Medium
+- **Layer**: Architecture
+- **References**: src/coop_api/

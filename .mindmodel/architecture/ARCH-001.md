@@ -1,0 +1,8 @@
+- **Category**: Architecture
+- **Constraint ID**: ARCH-001
+- **Title**: src layout
+- **Description**: The package lives in src/coop_api (src layout); tests live in tests/; build backend is setuptools.
+- **Rationale**: Standard src layout keeps the package importable without install.
+- **Severity**: Medium
+- **Layer**: Architecture
+- **References**: pyproject.toml:36-38, src/coop_api/

@@ -1,0 +1,8 @@
+- **Category**: Architecture
+- **Constraint ID**: ARCH-003
+- **Title**: Public vs authenticated endpoints
+- **Description**: Public endpoints require only the Ocp-Apim-Subscription-Key header (no session cookie); authenticated endpoints require a session cookie plus a Bearer token (token fetched via TOKEN_URL using the cookie).
+- **Rationale**: Avoids auth failures and unnecessary token refresh.
+- **Severity**: High
+- **Layer**: Architecture
+- **References**: src/coop_api/client_async.py (_api_request_public vs _api_request), src/coop_api/config.py (TOKEN_URL)

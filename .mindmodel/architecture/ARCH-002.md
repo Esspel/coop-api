@@ -1,0 +1,8 @@
+- **Category**: Architecture
+- **Constraint ID**: ARCH-002
+- **Title**: Dual sync/async clients
+- **Description**: Two clients: CoopSyncClient (httpx, sync, for MCP) and CoopAsyncClient (aiohttp, async, for Home Assistant). Both expose parallel method sets for the same endpoints.
+- **Rationale**: Different consumers need different sync/async; duplication is intentional but must stay behaviorally in sync.
+- **Severity**: High
+- **Layer**: Architecture
+- **References**: src/coop_api/client_sync.py, src/coop_api/client_async.py

@@ -1,0 +1,8 @@
+- **Category**: Stack
+- **Constraint ID**: STACK-001
+- **Title**: Python >=3.10
+- **Description**: The package declares requires-python = ">=3.10"; mypy python_version = "3.10"; ruff target-version = "py310". Code must avoid Python 3.11+ syntax (e.g., except*, typing.Self, tomllib-only usage).
+- **Rationale**: Single support floor for the sync and async clients and all models.
+- **Severity**: High
+- **Layer**: Code
+- **References**: pyproject.toml:6, pyproject.toml:46, pyproject.toml:52

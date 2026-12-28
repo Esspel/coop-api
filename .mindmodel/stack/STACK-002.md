@@ -1,0 +1,8 @@
+- **Category**: Stack
+- **Constraint ID**: STACK-002
+- **Title**: Ruff lint configuration
+- **Description**: Lint with ruff: line-length 220, target py310, select = ["E", "F", "I", "W"] (pycodestyle errors, pyflakes, isort, whitespace). Imports must be sorted.
+- **Rationale**: Enforces consistent style without extra tooling.
+- **Severity**: Medium
+- **Layer**: Code
+- **References**: pyproject.toml:44-50

@@ -1,0 +1,8 @@
+- **Category**: Stack
+- **Constraint ID**: STACK-003
+- **Title**: mypy strict mode
+- **Description**: Run mypy in strict mode (strict = true, python_version = "3.10"). All public functions must be fully annotated; use type: ignore only with a reason.
+- **Rationale**: Catches type errors across the dual clients and model factories.
+- **Severity**: High
+- **Layer**: Code
+- **References**: pyproject.toml:51-53
