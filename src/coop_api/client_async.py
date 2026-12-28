@@ -980,6 +980,59 @@ class CoopAsyncClient:
     async def remove_recipe_from_smart_list(self, list_id: str | int, recipe_id: str | int) -> Any:
         return await self._api_request("DELETE", f"{SMART_SHOPPING_LIST_BASE}/{list_id}/recipe/{recipe_id}?api-version={API_V3}")
 
+    # --- Regular Shopping List (API v2) ---
+
+    async def add_recipe_to_shopping_list(
+        self,
+        shopping_list_id: str | int,
+        recipe_id: str | int,
+        ingredients: list[dict[str, Any]] | dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Add a recipe to a regular shopping list (API v2).
+
+        Posts ingredient rows to
+        ``/digital/shoppinglist/{list_id}/recipe/{recipe_id}``. When
+        ``ingredients`` is omitted the public recipe detail is fetched and
+        expanded into the ProductRequest rows the shopping-list API expects
+        (internal recipe id, external ingredient/product id, quantity, unit,
+        placement, ecological flag). Pass rows explicitly to add a subset or
+        override values.
+
+        Returns a dict with the upstream ``result``, the external/internal
+        recipe ids and the number of rows posted.
+        """
+        if ingredients is None:
+            recipe = await self.get_recipe_by_id(recipe_id)
+            rows = recipe.to_shopping_list_rows()
+            internal_recipe_id: int | str | None = recipe.id
+        elif isinstance(ingredients, dict):
+            rows = [ingredients]
+            internal_recipe_id = None
+        elif isinstance(ingredients, (list, tuple)):
+            rows = list(ingredients)
+            internal_recipe_id = None
+        else:
+            raise CoopAPIError(f"ingredients must be a list of product rows, got {type(ingredients).__name__}")
+
+        if not rows:
+            raise CoopAPIError("ingredients must contain at least one row; omit ingredients to add the full recipe")
+        if not all(isinstance(row, dict) for row in rows):
+            raise CoopAPIError("ingredients must be a list of objects")
+
+        encoded_list = urllib.parse.quote(str(shopping_list_id), safe="")
+        encoded_recipe = urllib.parse.quote(str(recipe_id), safe="")
+        result = await self._api_request(
+            "POST",
+            f"{SHOPPING_LIST_BASE}/{encoded_list}/recipe/{encoded_recipe}?api-version={API_V2}",
+            json=rows,
+        )
+        return {
+            "result": result,
+            "recipe_id": str(recipe_id),
+            "internal_recipe_id": str(internal_recipe_id) if internal_recipe_id is not None else None,
+            "ingredient_count": len(rows),
+        }
+
     # --- Personalization search (public) ---
 
     def _pers_params(self, store_id: str | int | None = None, customer_groups: Any = None, device: str | None = None, quick_search: bool = False, **kw: Any) -> dict[str, Any]:

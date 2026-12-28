@@ -546,3 +546,135 @@ class TestCoopAsyncClientLifecycle:
         await client.close()
         await client.close()  # Should not raise
         assert mock_session.close.call_count == 1
+
+
+class TestAddRecipeToShoppingList:
+    """Recipe -> regular shopping list (v2) rows and POST."""
+
+    RECIPE = {
+        "id": 12833,
+        "externalId": 4628368,
+        "recipePart": [
+            {
+                "id": 285668,
+                "recipeId": 12833,
+                "ingredients": [
+                    {
+                        "id": 1671187,
+                        "recipePartId": 285668,
+                        "name": "pasta",
+                        "quantity": "320.0",
+                        "unit": "g",
+                        "ingredient": {
+                            "id": 1865,
+                            "singularName": "pasta",
+                            "pluralName": "pasta",
+                            "externalId": 12079,
+                            "placement": "Mos · Pasta · Ris",
+                            "hasOrganicAlternative": True,
+                        },
+                    },
+                    {
+                        "id": 1671188,
+                        "recipePartId": 285668,
+                        "name": "rödlök",
+                        "quantity": "1.0",
+                        "unit": "",
+                        "ingredient": {
+                            "id": 11939,
+                            "singularName": "rödlök",
+                            "pluralName": "rödlökar",
+                            "externalId": 11939,
+                            "placement": "Frukt och grönt",
+                            "hasOrganicAlternative": True,
+                        },
+                    },
+                ],
+            }
+        ],
+    }
+
+    @pytest.fixture
+    def client(self, mock_session):
+        client = CoopAsyncClient(
+            session=mock_session,
+            session_cookie="test-cookie",
+            subscription_key=DEFAULT_SUB_KEY,
+        )
+        client._access_token = "test-access-token"
+        client._token_expires = datetime.max.replace(tzinfo=UTC)
+        return client
+
+    @pytest.mark.asyncio
+    async def test_expands_recipe_detail_into_rows(self, client, mock_session):
+        calls = []
+
+        def fake_request(*args, **kwargs):
+            calls.append((args, kwargs))
+            url = kwargs.get("url") or (args[1] if len(args) > 1 else "")
+            if "/external/recipe/recipes/4628368" in url:
+                return make_mock_response(json_data=self.RECIPE)
+            return make_mock_response(json_data={})
+
+        mock_session.request = MagicMock(side_effect=fake_request)
+        result = await client.add_recipe_to_shopping_list("3134989", 4628368)
+
+        assert result["ingredient_count"] == 2
+        assert result["internal_recipe_id"] == "12833"
+        assert len(calls) == 2
+        post_args, post_kwargs = calls[1]
+        assert post_args[0] == "POST"
+        assert post_args[1] == "https://proxy.api.coop.se/digital/shoppinglist/3134989/recipe/4628368?api-version=v2"
+        rows = post_kwargs["json"]
+        assert rows[0] == {
+            "recipeId": 12833,
+            "externalIngredientID": 12079,
+            "id": 0,
+            "name": "pasta",
+            "quantity": "320.0",
+            "unit": "g",
+            "placement": "Mos · Pasta · Ris",
+            "pluralName": "pasta",
+            "availableAsEcological": True,
+            "checked": False,
+            "ean": None,
+        }
+        assert rows[1]["unit"] is None
+        assert rows[1]["externalIngredientID"] == 11939
+        assert rows[1]["name"] == "rödlök"
+
+    @pytest.mark.asyncio
+    async def test_explicit_rows_skip_recipe_fetch(self, client, mock_session):
+        calls = []
+
+        def fake_request(*args, **kwargs):
+            calls.append((args, kwargs))
+            return make_mock_response(json_data={})
+
+        mock_session.request = MagicMock(side_effect=fake_request)
+        rows = [
+            {
+                "recipeId": 12833,
+                "externalIngredientID": 12079,
+                "id": 0,
+                "name": "pasta",
+                "quantity": "320.0",
+                "unit": "g",
+                "placement": "Mos",
+                "pluralName": "pasta",
+                "availableAsEcological": True,
+                "checked": False,
+                "ean": None,
+            }
+        ]
+        result = await client.add_recipe_to_shopping_list("3134989", 4628368, rows)
+
+        assert len(calls) == 1
+        assert calls[0][0][0] == "POST"
+        assert result["internal_recipe_id"] is None
+        assert result["ingredient_count"] == 1
+
+    @pytest.mark.asyncio
+    async def test_empty_rows_rejected(self, client):
+        with pytest.raises(CoopAPIError, match="at least one row"):
+            await client.add_recipe_to_shopping_list("3134989", 4628368, [])

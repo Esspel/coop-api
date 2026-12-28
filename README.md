@@ -85,7 +85,7 @@ with CoopSyncClient(api_key="your_subscription_key") as client:
 | Domain | Endpoints | Models |
 |--------|-----------|--------|
 | **Loyalty/Bonus** | Balance, Yearly Summary, Timeline, Household, Associations, Points Matrix, Expiring Points, Monthly Earnings, Previous Summary, Timeline Summary, Consumption, Health Summary, Transactions (points/withdrawals/bonus by month or date range), Voucher details, Connected cards | `LoyaltyBalance`, `LoyaltySummary`, `LoyaltyTimeline`, `Household`, `BonusTransactions`, ... |
-| **Shopping Lists** | CRUD lists, CRUD items, Batch actions (proxy v2) | `ShoppingList`, `ShoppingListItem`, `ShoppingListAction` |
+| **Shopping Lists** | CRUD lists, CRUD items, batch actions, add recipe (proxy v2) | `ShoppingList`, `ShoppingListItem`, `ShoppingListAction` |
 | **Smart Shopping Lists** | External v3: lists, suggested list, ingredients, grouped recommendations, rename, add/remove recipe | `SmartShoppingListData`, `SuggestedList`, `GroupedRecommendations` |
 | **Personal Offers** | List offers, Activate offer, Add to list | `PersonalOffer` |
 | **Stores** | Favorite stores (+add/remove), Nearby stores (`/stores/map`), By IDs, Store info, Sub-pages, Campaign pages, Deals | `Store`, `StoreInfo`, `StoreSubPage`, `CampaignPage`, `Deal`, `SortingGroup` |

@@ -4,6 +4,13 @@ from dataclasses import asdict, dataclass, field
 from typing import Any
 
 
+def _coop_id(value: Any) -> Any:
+    """Return ints for digit-only strings so JSON rows match the API shape."""
+    if isinstance(value, str) and value.isdigit():
+        return int(value)
+    return value
+
+
 @dataclass
 class RecipeIngredient:
     """An ingredient in a recipe."""
@@ -260,6 +267,42 @@ class RecipeDetail:
             parts=parts,
             raw=data,
         )
+
+    def to_shopping_list_rows(self) -> list[dict[str, Any]]:
+        """Build ProductRequest rows for POST /digital/shoppinglist/{list}/recipe/{recipe}.
+
+        The shopping-list API expects the *internal* recipe id plus the
+        *external* ingredient/product id, unlike the public recipe detail
+        (which is addressed by the external recipe id). Rows are built from
+        recipePart/ingredients so quantity, unit, placement and the
+        ecological flag come from the same source as the detail response.
+        """
+        rows: list[dict[str, Any]] = []
+        recipe_id = _coop_id(self.id)
+        for part in self.parts or []:
+            for ing in part.ingredients:
+                raw = ing.raw if isinstance(ing.raw, dict) else {}
+                meta = raw.get("ingredient") if isinstance(raw.get("ingredient"), dict) else {}
+                name = str(meta.get("singularName") or ing.name or "")
+                external_id = _coop_id(meta.get("externalId"))
+                if external_id is None:
+                    external_id = _coop_id(raw.get("externalIngredientID"))
+                rows.append(
+                    {
+                        "recipeId": recipe_id,
+                        "externalIngredientID": external_id,
+                        "id": 0,
+                        "name": name,
+                        "quantity": ing.quantity,
+                        "unit": ing.unit or None,
+                        "placement": str(meta.get("placement") or ""),
+                        "pluralName": str(meta.get("pluralName") or name),
+                        "availableAsEcological": bool(meta.get("hasOrganicAlternative")),
+                        "checked": False,
+                        "ean": None,
+                    }
+                )
+        return rows
 
     def to_dict(self) -> dict[str, Any]:
         """Convert to dictionary for serialization."""
