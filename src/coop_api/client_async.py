@@ -1172,7 +1172,8 @@ class CoopAsyncClient:
                             if p.get(k) is not None:
                                 requested.add(str(p[k]))
         send_body: dict[str, Any] = dict(body) if isinstance(body, dict) else {}
-        opts = send_body.get("resultsOptions") if isinstance(send_body.get("resultsOptions"), dict) else {}
+        ro = send_body.get("resultsOptions")
+        opts = ro if isinstance(ro, dict) else {}
         opts = {**opts}
         if requested and "take" not in opts:
             opts["take"] = 100

@@ -80,6 +80,7 @@ class RecipePart:
         raw_instructions = data.get("cookingInstructions") or ""
         if isinstance(raw_instructions, str):
             import re
+
             raw_instructions = re.sub(r"<[^>]+>", "", raw_instructions)
             steps = [s.strip() for s in re.split(r"[\n]+", raw_instructions) if s.strip()]
             for i, step_text in enumerate(steps):
@@ -222,6 +223,7 @@ class RecipeDetail:
         raw_instructions = data.get("cookingInstructions") or ""
         if isinstance(raw_instructions, str):
             import re
+
             raw_instructions = re.sub(r"<[^>]+>", "", raw_instructions)
             steps = [s.strip() for s in re.split(r"[\n]+", raw_instructions) if s.strip()]
         else:
@@ -282,7 +284,8 @@ class RecipeDetail:
         for part in self.parts or []:
             for ing in part.ingredients:
                 raw = ing.raw if isinstance(ing.raw, dict) else {}
-                meta = raw.get("ingredient") if isinstance(raw.get("ingredient"), dict) else {}
+                ing_meta = raw.get("ingredient")
+                meta = ing_meta if isinstance(ing_meta, dict) else {}
                 name = str(meta.get("singularName") or ing.name or "")
                 external_id = _coop_id(meta.get("externalId"))
                 if external_id is None:
